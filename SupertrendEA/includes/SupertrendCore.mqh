@@ -16,6 +16,7 @@
 #define SUPERTREND_CORE_MQH
 
 #include "Logger.mqh"
+#include "Constants.mqh"
 
 //--- Source price enumeration (matches TradingView options)
 enum ENUM_SOURCE_TYPE
@@ -25,16 +26,7 @@ enum ENUM_SOURCE_TYPE
    SOURCE_HLC3  = 2,  // (H+L+C)/3
    SOURCE_CLOSE = 3   // Close price
   };
-
-//--- Signal constants
-#define SIGNAL_NONE  0
-#define SIGNAL_BUY   1
-#define SIGNAL_SELL  2
-
-//--- Trend direction constants
-#define TREND_BULLISH  1
-#define TREND_BEARISH -1
-#define TREND_NONE     0
+// Signal and trend constants are defined in Constants.mqh (included above)
 
 //+------------------------------------------------------------------+
 //| CSupertrendCore — Wilder ATR + band + trend calculation          |

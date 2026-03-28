@@ -9,6 +9,7 @@
 #define ALERT_MANAGER_MQH
 
 #include "Logger.mqh"
+#include "Constants.mqh"
 
 //+------------------------------------------------------------------+
 //| CAlertManager                                                    |

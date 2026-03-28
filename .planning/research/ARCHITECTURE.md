@@ -3,6 +3,7 @@
 ## Component Architecture
 
 ```
+```text
 ┌─────────────────────────────────────────────────────────┐
 │                   SupertrendEA.mq5                       │
 │              (Orchestrator / Event Handler)               │
@@ -51,10 +52,23 @@
 └─────────────────────────────────────────────────────────┘
 ```
 
+## High-Level Vision
+
+```mermaid
+graph TD
+    A[SupertrendCore] --> B[RiskManager]
+    B --> C[TradeExecutor]
+    C --> D[SupertrendEA.mq5]
+    E[Filters] --> D
+    F[Alerts] --> D
+    G[Dashboard] --> D
+```
+
 ## Data Flow
 
 ### OnInit() Flow
-```
+
+```text
 1. Logger.Init(LogLevel)
 2. SupertrendCore.Init(AtrPeriod, AtrMultiplier, SourceType)
    → Creates iATR() handle
@@ -68,7 +82,8 @@
 ```
 
 ### OnTick() Flow (Critical Path — must be < 5ms)
-```
+
+```text
 1. Logger: Log tick entry (DEBUG only)
 2. RiskManager.CheckKillSwitches()
    → If daily loss hit → close all, suspend, return
@@ -94,7 +109,8 @@
 ```
 
 ### OnDeinit() Flow
-```
+
+```text
 1. Dashboard.Cleanup() → Delete chart objects
 2. Release all indicator handles
 3. Logger.Info("EA deinitialized")
@@ -102,7 +118,7 @@
 
 ## File Structure
 
-```
+```text
 SupertrendEA/
 ├── SupertrendEA.mq5           # Main orchestrator (100-150 lines)
 ├── includes/
@@ -124,7 +140,8 @@ SupertrendEA/
 ## Class Interfaces (Key Methods)
 
 ### CSupertrendCore
-```
+
+```cpp
 public:
   bool Init(int atrPeriod, double atrMult, ENUM_SOURCE_TYPE source)
   void Calculate()           // Update all buffers
@@ -136,7 +153,16 @@ public:
 ```
 
 ### CRiskManager
+
+### Risk Management Logic
+
+```cpp
+double CalculateLot(double slPips);
+bool CheckKillSwitches();
+void ResetDailyLimits();
 ```
+
+```cpp
 public:
   bool Init(...)
   double CalculateLot(double slDistance)
@@ -149,7 +175,15 @@ public:
 ```
 
 ### CTradeExecutor
+
+### Core Engine Functions
+
+```cpp
+bool Calculate(const int rates_total, const int prev_calculated, const double &high[], const double &low[], const double &close[]);
+void GetSignal(SIGNAL_TYPE &signal, TREND_TYPE &trend);
 ```
+
+```cpp
 public:
   bool Init(int magic, int slippage)
   bool OpenTrade(int signal, double lot, double sl, double tp)

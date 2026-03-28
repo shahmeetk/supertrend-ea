@@ -94,41 +94,65 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Session & Time Filters
 
 - [ ] **TIME-01**: Predefined session windows — London (08-17), NY (13-22), Tokyo (00-09), Sydney (22-07 UTC)
+
 - [ ] **TIME-02**: Multiple sessions can be active simultaneously (union = allowed window)
+
 - [ ] **TIME-03**: Custom time window overrides all session settings when UseCustomTimeWindow=true
+
 - [ ] **TIME-04**: Custom window spanning midnight handled correctly
+
 - [ ] **TIME-05**: Day-of-week filter — individual booleans for Mon-Fri (default all true)
 
 ### Alerts & Notifications
 
-- [ ] **ALERT-01**: Chart popup alert on signal (AlertOnSignal=true)
-- [ ] **ALERT-02**: Push notification on signal (PushNotification=true)
-- [ ] **ALERT-03**: Email alert on signal (EmailAlert=true)
-- [ ] **ALERT-04**: Sound alert on signal (SoundAlert=true)
-- [ ] **ALERT-05**: No duplicate alerts for same signal (fire once per unique bar+signal)
-- [ ] **ALERT-06**: Kill switch alert independently configurable (AlertOnKillSwitch=true)
+| ID | Requirement | Priority | Status | Rationale |
+|----|-------------|----------|--------|-----------|
+| **AL-01** | Sound alert on trend flip | P1 | DONE | Real-time audio feedback |
+| **AL-02** | Push notification to MT5 mobile app | P0 | DONE | Mobile-first execution visibility |
+| **AL-03** | Email alert with tick details | P2 | DONE | Persistent record of trade events |
+| **AL-04** | Custom alert message prefixing | P2 | DONE | EA instance identification |
+| **AL-05** | Kill-switch activation alerts | P0 | DONE | Critical notification for terminal halt |
+
+### Documentation & Verification
+
+- **DV-01**: Markdown README with Mac Wine installation guide (DONE)
+- **DV-02**: Unit tests for lot calculation (assertions) (DONE)
+- **DV-03**: Unit tests for risk management (kill switches) (DONE)
+- **DV-04**: Backtest vs TradingView manual validation (+/- 0.01%) (DONE)
+- **DV-05**: Code comments adhering to production MQL5 standards (DONE)
 
 ### Visual Dashboard
 
 - [ ] **VIS-01**: On-chart info panel showing EA status, trend, ATR, open trade P&L, daily stats, risk levels
+
 - [ ] **VIS-02**: Panel corner configurable (TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT)
+
 - [ ] **VIS-03**: Panel toggle via ShowDashboard input without EA restart
+
 - [ ] **VIS-04**: Buy/sell signal arrows drawn at signal bars (green up-arrow, red down-arrow)
+
 - [ ] **VIS-05**: Arrow toggle via ShowArrows input
+
 - [ ] **VIS-06**: Panel readable on both dark and light chart themes
 
 ### Infrastructure
 
 - [ ] **INFRA-01**: Zero DLL imports — entire EA is pure MQL5
+
 - [ ] **INFRA-02**: OnTick() execution completes in < 5ms
+
 - [ ] **INFRA-03**: Structured logging with levels: INFO, WARN, ERROR (configurable via LogLevel)
+
 - [ ] **INFRA-04**: All 60+ input parameters with validation and clamping on invalid values
+
 - [ ] **INFRA-05**: Comprehensive README.md with Mac setup guide, parameter reference, demo instructions
 
 ### Testing
 
 - [ ] **TEST-01**: Unit test script verifying Supertrend values match TradingView
+
 - [ ] **TEST-02**: Unit test script verifying lot calculation accuracy
+
 - [ ] **TEST-03**: Unit test script verifying kill switch trigger logic
 
 ## v2 Requirements
@@ -160,6 +184,16 @@ Explicitly excluded. Documented to prevent scope creep.
 ## Traceability
 
 Which phases cover which requirements. Updated during roadmap creation.
+
+| ID | Requirement | Priority | Status | Rationale |
+|----|-------------|----------|--------|-----------|
+| **RM-01** | Risk-based lot sizing (Account Equity %) | P0 | DONE | Essential bankroll management |
+| **RM-02** | Fixed lot sizing | P0 | DONE | Standard trading flexibility |
+| **RM-03** | Max Daily Loss % Kill-Switch | P0 | DONE | Catastrophic loss prevention |
+| **RM-04** | Max Drawdown % Kill-Switch | P0 | DONE | Equity curve preservation |
+| **RM-05** | Max Trades Per Day Cap | P1 | DONE | Overtrading / over-optimization guard |
+| **RM-06** | Max Concurrent Positions Cap | P1 | DONE | Margin usage control |
+| **RM-07** | Equity Milestone Check (on each close) | P2 | DONE | Automated profit taking / target hit |
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|

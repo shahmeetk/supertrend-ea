@@ -10,24 +10,32 @@
 
 ## Standard Library Dependencies
 
-| Library | Import Path | Purpose | Required |
-|---------|-------------|---------|----------|
-| CTrade | `<Trade/Trade.mqh>` | Order execution, modification, retry | YES |
-| CPositionInfo | `<Trade/PositionInfo.mqh>` | Open position queries | YES |
-| COrderInfo | `<Trade/OrderInfo.mqh>` | Pending order management | YES |
-| CSymbolInfo | `<Trade/SymbolInfo.mqh>` | Symbol specs (digits, points, lot step) | YES |
-| CAccountInfo | `<Trade/AccountInfo.mqh>` | Balance, equity, margin queries | YES |
-| CDealInfo | `<Trade/DealInfo.mqh>` | Trade history analysis | OPTIONAL |
+| Component | Choice | Version | Confidence | Rationale |
+| :--- | :--- | :--- | :--- | :--- |
+| Language | MQL5 | Latest (build 3000+) | ★★★★★ | Only option for MT5 native EAs |
+| Platform | MetaTrader 5 | Build 4000+ preferred | ★★★★★ | Target platform |
+| IDE | MetaEditor 5 | Bundled with MT5 | ★★★★★ | Only official MQL5 IDE |
 
 ## Key Technical Decisions
 
 ### ATR Calculation
+
 - **Use `iATR()` built-in** — returns Wilder's SMMA/RMA by default in MT5
 - MT5's iATR already uses Wilder's smoothing (not SMA), matching TradingView
 - Handle created in OnInit(), values read via CopyBuffer() in OnTick()
 - **Confidence**: ★★★★★
 
+### Core Logic (Table Stakes)
+
+- Canonical Supertrend formula: `Upper Band = (High+Low)/2 + (Multiplier * ATR)`, `Lower Band = (High+Low)/2 - (Multiplier * ATR)`
+- Band latching: Upper band only moves down, Lower band only moves up until a trend flip
+- Wilder's Smoothing (RMA) for ATR calculation to match TradingView precisely
+- Signal generation on bar completion (Bar[1]) to prevent repaint/look-ahead bias
+- CopyBuffer() in OnTick()
+- **Confidence**: ★★★★★
+
 ### Indicator Handle Strategy
+
 - Create all indicator handles (ATR, EMA, RSI) in `OnInit()`
 - Release handles in `OnDeinit()` via `IndicatorRelease()`
 - Cache values between ticks — only recalculate on new bar

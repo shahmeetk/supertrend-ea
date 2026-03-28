@@ -18,6 +18,7 @@
 #include <Trade/OrderInfo.mqh>
 #include <Trade/SymbolInfo.mqh>
 #include "Logger.mqh"
+#include "Constants.mqh"
 #include "RiskManager.mqh"
 
 //--- Trailing stop mode enum
@@ -93,8 +94,10 @@ private:
          if(m_log != NULL)
             m_log.Warn(__FUNCTION__, "Order attempt " + IntegerToString(i + 1) +
                        " failed | retcode=" + IntegerToString((int)rc));
-         //--- Only retry on transient errors
-         if(rc != 10004 && rc != 10006 && rc != 10016) break;
+         //--- Only retry on TRANSIENT errors:
+         //    10004=REQUOTE, 10006=REJECT (server-side)
+         //    10016=INVALID_STOPS is permanent (logic error) — do NOT retry
+         if(rc != TRADE_RETCODE_REQUOTE && rc != TRADE_RETCODE_REJECT) break;
          Sleep(500);
         }
       if(m_log != NULL)

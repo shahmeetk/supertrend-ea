@@ -10,6 +10,7 @@
 #define DASHBOARD_MQH
 
 #include "Logger.mqh"
+#include "Constants.mqh"
 
 //--- Panel corner enum
 enum ENUM_DASHBOARD_CORNER

@@ -164,8 +164,9 @@ CDashboard        g_dash;
 
 //=== STATE ===========================================================
 
-datetime          g_lastBarTime = 0;   // For new-bar detection
-bool              g_eaActive    = true;
+datetime          g_lastBarTime       = 0;   // New-bar detection
+bool              g_eaActive          = true;
+bool              g_dailyKillHandled  = false; // Prevent repeated close on every tick
 
 //+------------------------------------------------------------------+
 //| Expert initialization                                            |
@@ -273,12 +274,15 @@ void OnTick()
       return;
      }
 
-   //--- STEP 2: Check daily loss kill switch
+   //--- STEP 2: Daily loss kill switch — act only on first trigger
    if(g_risk.CheckDailyLossKill())
      {
-      if(!g_risk.IsDailyKillActive()) { /* first fire already handled */ }
-      g_exec.CloseAllPositions();
-      g_alert.SendKillSwitchAlert("DAILY LOSS LIMIT HIT — TRADING SUSPENDED");
+      if(!g_dailyKillHandled)
+        {
+         g_exec.CloseAllPositions();
+         g_alert.SendKillSwitchAlert("DAILY LOSS LIMIT HIT — TRADING SUSPENDED FOR TODAY");
+         g_dailyKillHandled = true;
+        }
       UpdateDashboard();
       return;
      }

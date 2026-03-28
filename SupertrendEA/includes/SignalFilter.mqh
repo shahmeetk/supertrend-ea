@@ -11,6 +11,7 @@
 
 #include <Trade/SymbolInfo.mqh>
 #include "Logger.mqh"
+#include "Constants.mqh"
 
 //--- EMA source enum
 enum ENUM_EMA_SOURCE

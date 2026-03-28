@@ -7,7 +7,7 @@ A production-grade MetaTrader 5 Expert Advisor based on the canonical TradingVie
 ## Features
 
 | Category | Details |
-|---|---|
+| --- | --- |
 | **Signal Engine** | Wilder SMMA ATR, canonical band latch logic, OHLC4/HL2/HLC3/CLOSE source |
 | **HTF Filter** | Optional Higher Timeframe Supertrend confirmation |
 | **Lot Sizing** | Fixed, Risk-Balance %, Risk-Equity % |
@@ -55,8 +55,9 @@ SupertrendEA/
 
 ### Step-by-Step Install
 
-**1. Find your MT5 Experts folder**
-```
+#### 1. Find your MT5 Experts folder
+
+```bash
 ~/Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/Program Files/MetaTrader 5/MQL5/Experts/
 ```
 *Tip: In MT5, go to File → Open Data Folder → MQL5 → Experts*
@@ -71,11 +72,13 @@ Experts/
     └── tests/
 ```
 
-**3. Compile in MetaEditor**
+**3. Build and Test Compilation in MetaEditor**
 - In MT5: Tools → MetaQuotes Language Editor (or press F4)
-- In MetaEditor: File → Open → navigate to `SupertrendEA.mq5`
-- Press **F7** to compile
-- Confirm: 0 errors, 0 warnings in the bottom panel
+- In MetaEditor Navigator: expand `Experts/SupertrendEA/`
+- Double-click `SupertrendEA.mq5` to open it in the editor
+- Press **F7** (or click the 'Compile' button) to build the EA into a `.ex5` executable
+- Look at the bottom **Errors** panel and verify: `0 errors, 0 warnings`
+- *Note on Unit Tests*: Also compile the files under `tests/` and run them to verify accuracy (see **Running Unit Tests** section).
 
 **4. Attach to Chart**
 - Open a XAUUSD M15 chart
@@ -92,11 +95,11 @@ Experts/
 | SourceType | OHLC4 | TradingView default |
 | OnCandleClose | true | Prevents tick noise |
 | LotSizeMode | RISK_BALANCE | Dynamic sizing |
-| RiskPercent | 1.0 | Conservative start |
-| MaxLotSize | 0.5 | XAUUSD safety cap |
-| StopLossMode | ATR_BASED | |
-| SLAtrMultiplier | 1.5 | 1.5× ATR below entry |
-| TakeProfitMode | ATR_BASED | |
+| RiskPercent | 1.0 | Conservative start (1% of equity per trade) |
+| MaxLotSize | 0.5 | Safety cap for XAUUSD |
+| StopLossMode | ATR_BASED | Dynamic to volatility |
+| SLAtrMultiplier | 1.5 | 1.5× ATR below entry price |
+| TakeProfitMode | ATR_BASED | Dynamic to volatility |
 | TPAtrMultiplier | 2.0 | 1:1.33 RR minimum |
 | UseTrailingStop | true | |
 | TrailingMode | TRAIL_SUPERTREND | Follow the band |
@@ -109,20 +112,24 @@ Experts/
 | UseLondonSession | true | |
 | UseNewYorkSession | true | |
 | MaxSpreadPoints | 50 | 5.0 pips max |
-| LogLevel | LOG_ERROR_ONLY | Production mode |
+| LogLevel | LOG_ERROR_ONLY | Production config (use ALL for debug/testing) |
+
+*(Note: These are baseline settings. Always forward-test on a demo account before risking live capital.)*
 
 ---
 
 ## Running Unit Tests
 
 ### Test 1: Supertrend Accuracy
-```
+
+```bash
 Tests/test_supertrend.mq5  →  Run as Script on XAUUSD M15
 ```
-Compare printed ATR + band values against TradingView:
+
+Compare printed ATR and band values against the live TradingView chart:
 - Open TradingView → XAUUSD 15m → Add Supertrend (10, 3.0) indicator
-- Match bar timestamps to journal output
-- **Pass criteria**: Values match within 0.01%
+- Compare the printed MQL5 numbers in the MT5 'Experts' journal to TradingView
+- **Pass criteria**: Values match exactly (within 0.01% floating-point difference)
 
 ### Test 2: Lot Calculation
 ```

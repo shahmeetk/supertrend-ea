@@ -11,6 +11,7 @@
 #property strict
 
 #include "../includes/Logger.mqh"
+#include "../includes/Constants.mqh"
 #include "../includes/RiskManager.mqh"
 
 int g_pass = 0, g_fail = 0;
