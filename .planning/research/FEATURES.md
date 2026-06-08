@@ -49,13 +49,6 @@
 - **Spread filter** — avoid high-cost entries during news
 - Complexity: Medium | Dependencies: Multiple indicator handles
 
-### Session Management
-
-- **Predefined session windows** — London, NY, Tokyo, Sydney
-- **Custom time windows** — arbitrary hour:minute range
-- **Day-of-week filter** — skip specific weekdays
-- Complexity: Low | Dependencies: TimeCurrent(), time struct
-
 ### Visual & Alerts
 
 - **On-chart dashboard** — real-time status panel
@@ -89,6 +82,7 @@
 | Web dashboard / remote control | Would require DLL or external server |
 | Custom .ex5 indicator file | All logic inline for single-file deployment simplicity |
 | Hedge mode multi-position | Default MaxOpenPositions=1; simple trend-following |
+| Session Filter | Unwanted by user; focus on 24/5 strategy with trend confluence |
 
 ## Feature Dependencies
 
@@ -97,13 +91,32 @@ Signal Engine ──► Trade Execution ──► Risk Management
      │                    │                   │
      ▼                    ▼                   ▼
 Signal Filters     Pending Orders       Trailing Stop
-     │                                  Break Even
-     ▼                                       │
-Session Filter                               ▼
-     │                                  Kill Switches
-     ▼
+                                        Break Even
+                                             │
+                                             ▼
+                                       Kill Switches
+     │
 Dashboard & Alerts (reads from all above)
 ```
 
+## Parameter Rationales & Use Cases
+
+### 1. Supertrend Core
+- **AtrPeriod (10)**: **Lookback sensitivity.** Controls the smoothing of the Supertrend line. 10 is the canonical default for XAUUSD and major FX. Use 14 for smoother, slower signals; use 7 for faster, scalping entries.
+- **AtrMultiplier (3.0)**: **Volatility gate.** Determines how far the stop level is from price. 3.0 is a balanced default. Use 4.0 for higher timeframe trends (H1/H4) to avoid "noise" stops; use 2.0 for tighter M1/M5 scalp management.
+
+### 2. Risk & Money Management
+- **RiskPercent (1.0)**: **Capital preservation.** Instead of static lots, this calculates size based on your Stop Loss distance. If SL is hit, you lose exactly 1% of your balance. **Essential for professional risk control.**
+- **MaxDailyLossPct (3.0)**: **The "Circuit Breaker".** If your daily losses hit 3%, the EA stops all trading for the day. This prevents a "bad day" from becoming a "blown account."
+
+### 3. Execution & Logic
+- **OnCandleClose (true)**: **Signal confirmation.** When true, the EA only acts once a candle fully closes. This prevents "repainting" where a signal appears and disappears within a single candle. **Highly recommended for production.**
+- **ReverseOnSignal (true)**: **Continuous trend capture.** Automatically closes a Buy and immediately opens a Sell when the trend flips. Keeps you always in the "right" direction of the market.
+
+### 4. Confluence Filters
+- **EMAPeriod (200)**: **The "Institutional" Trend.** By only taking Buys above the 200 EMA, you ensure you are always trading with the macro direction. **Greatly increases win-rate during trending markets.**
+- **MaxSpreadPoints (50)**: **Execution cost control.** 50 points = 5 pips. If the broker's spread is wider than this (e.g., during news or rollover), the EA will skip the entry. **Critical for preventing high-slippage losses.**
+
 ---
-*Researched: 2026-03-28*
+*Last Updated: 2026-03-28 — Production Final*
+

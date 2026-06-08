@@ -1,14 +1,6 @@
 //+------------------------------------------------------------------+
-//|  TradeExecutor.mqh — Order execution, trailing, break-even       |
+//|  TradeExecutor.mqh — Karuna Bullion Order Execution & Exits      |
 //|  SupertrendEA_MT5  v1.0.0                                        |
-//|                                                                  |
-//|  Responsibilities:                                               |
-//|  • Market + pending order placement via CTrade                   |
-//|  • 3× retry with error-code inspection                           |
-//|  • Trailing stop (ATR / Fixed / Supertrend line)                 |
-//|  • Break-even logic (one-shot, respects trailing floor)          |
-//|  • Pending order expiry by candle count                          |
-//|  • Reverse-on-opposite-signal (close + flip)                     |
 //+------------------------------------------------------------------+
 #ifndef TRADE_EXECUTOR_MQH
 #define TRADE_EXECUTOR_MQH
@@ -19,24 +11,6 @@
 #include <Trade/SymbolInfo.mqh>
 #include "Logger.mqh"
 #include "Constants.mqh"
-#include "RiskManager.mqh"
-
-//--- Trailing stop mode enum
-enum ENUM_TRAILING_MODE
-  {
-   TRAIL_ATR          = 0,  // Trail by ATR multiple
-   TRAIL_FIXED_PIPS   = 1,  // Fixed pip distance
-   TRAIL_SUPERTREND   = 2   // Follow Supertrend band line
-  };
-
-//--- Pending order tracking
-struct SPendingOrder
-  {
-   ulong    ticket;
-   int      signal;
-   datetime openedBar;
-   int      barCount;
-  };
 
 //+------------------------------------------------------------------+
 //| CTradeExecutor                                                   |
@@ -53,27 +27,19 @@ private:
    //--- Config
    int               m_magicNumber;
    int               m_slippage;
-   string            m_tradeComment;
-   bool              m_pendingMode;
-   int               m_pendingOffsetPts;
-   int               m_pendingExpireBars;
-   bool              m_reverseOnOpposite;
-   ENUM_TRAILING_MODE m_trailingMode;
-   double            m_trailAtrMult;
-   int               m_trailFixedPips;
+   string            m_comment;
    int               m_trailingStep;
-   bool              m_useBreakEven;
-   int               m_beTriggerPips;
-   int               m_beOffsetPips;
 
-   //--- Runtime state
-   SPendingOrder     m_pend;
-   bool              m_hasPending;
-   bool              m_beTriggered;   // per-position flag
+   //--- Normalize price to tick size
+   double            NormalizePrice(double price)
+     {
+      double ts = m_sym.TickSize();
+      if(ts <= 0) return NormalizeDouble(price, (int)m_sym.Digits());
+      return NormalizeDouble(MathRound(price / ts) * ts, (int)m_sym.Digits());
+     }
 
-   //--- Internal: attempt order open with retry (up to maxRetries)
-   bool              TryOpen(bool isBuy, double lot, double price,
-                             double sl, double tp, const string comment)
+   //--- Execute order with retry logic
+   bool              TryOpen(bool isBuy, double lot, double price, double sl, double tp, const string comment)
      {
       int retries = 3;
       for(int i = 0; i < retries; i++)
@@ -85,86 +51,30 @@ private:
          if(ok && m_trade.ResultRetcode() == TRADE_RETCODE_DONE)
            {
             if(m_log != NULL)
-               m_log.Info(__FUNCTION__, "Order opened | ticket=" +
-                          IntegerToString((int)m_trade.ResultOrder()) +
+               m_log.Info(__FUNCTION__, "Order opened | ticket=" + IntegerToString((int)m_trade.ResultOrder()) +
                           " | lot=" + DoubleToString(lot, 2));
             return true;
            }
          uint rc = m_trade.ResultRetcode();
          if(m_log != NULL)
-            m_log.Warn(__FUNCTION__, "Order attempt " + IntegerToString(i + 1) +
-                       " failed | retcode=" + IntegerToString((int)rc));
-         //--- Only retry on TRANSIENT errors:
-         //    10004=REQUOTE, 10006=REJECT (server-side)
-         //    10016=INVALID_STOPS is permanent (logic error) — do NOT retry
+            m_log.Warn(__FUNCTION__, "Order attempt " + IntegerToString(i + 1) + " failed | retcode=" + IntegerToString((int)rc));
+         
          if(rc != TRADE_RETCODE_REQUOTE && rc != TRADE_RETCODE_REJECT) break;
          Sleep(500);
         }
-      if(m_log != NULL)
-         m_log.Error(__FUNCTION__, "Order failed after retries | lastError=" +
-                     IntegerToString((int)GetLastError()));
       return false;
      }
 
-   //--- Build order comment with direction + date
-   string            BuildComment(int signal)
-     {
-      string dir = (signal == SIGNAL_BUY) ? "BUY" : "SELL";
-      MqlDateTime dt;
-      TimeToStruct(TimeCurrent(), dt);
-      string ts = StringFormat("%04d%02d%02d", dt.year, dt.mon, dt.day);
-      return m_tradeComment + "_" + dir + "_" + ts;
-     }
-
-   //--- Normalize price to symbol tick size
-   double            NormalizePrice(double price)
-     {
-      double ts = m_sym.TickSize();
-      if(ts <= 0) return NormalizeDouble(price, (int)m_sym.Digits());
-      return NormalizeDouble(MathRound(price / ts) * ts, (int)m_sym.Digits());
-     }
-
-   //--- Find this EA's open position ticket on current symbol
-   ulong             FindOpenPosition()
-     {
-      for(int i = PositionsTotal() - 1; i >= 0; i--)
-        {
-         ulong t = PositionGetTicket(i);
-         if(!t) continue;
-         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
-            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber)
-            return t;
-        }
-      return 0;
-     }
-
 public:
-   CTradeExecutor() : m_log(NULL), m_hasPending(false), m_beTriggered(false) {}
+   CTradeExecutor() : m_log(NULL) {}
 
-   //--- Initialise — call once in OnInit()
-   bool              Init(int magic, int slippage, const string comment,
-                          bool pendingMode, int pendingOffsetPts, int pendingExpireBars,
-                          bool reverseOnOpposite,
-                          ENUM_TRAILING_MODE trailMode, double trailAtrMult,
-                          int trailFixedPips, int trailStep,
-                          bool useBreakEven, int beTrigger, int beOffset,
-                          CLogger *log)
+   bool              Init(int magic, int slippage, const string comment, int trailingStep, CLogger *log)
      {
-      m_log               = log;
-      m_magicNumber       = magic;
-      m_slippage          = slippage;
-      m_tradeComment      = comment;
-      m_pendingMode       = pendingMode;
-      m_pendingOffsetPts  = pendingOffsetPts;
-      m_pendingExpireBars = pendingExpireBars;
-      m_reverseOnOpposite = reverseOnOpposite;
-      m_trailingMode      = trailMode;
-      m_trailAtrMult      = MathMax(0.1, trailAtrMult);
-      m_trailFixedPips    = MathMax(1, trailFixedPips);
-      m_trailingStep      = MathMax(1, trailStep);
-      m_useBreakEven      = useBreakEven;
-      m_beTriggerPips     = MathMax(1, beTrigger);
-      m_beOffsetPips      = MathMax(0, beOffset);
+      m_log          = log;
+      m_magicNumber  = magic;
+      m_slippage     = slippage;
+      m_comment      = comment;
+      m_trailingStep = MathMax(1, trailingStep);
 
       m_trade.SetExpertMagicNumber(magic);
       m_trade.SetDeviationInPoints(slippage);
@@ -176,88 +86,183 @@ public:
          if(m_log != NULL) m_log.Error(__FUNCTION__, "CSymbolInfo init failed");
          return false;
         }
-      if(m_log != NULL)
-         m_log.Info(__FUNCTION__, "TradeExecutor initialised | magic=" +
-                    IntegerToString(magic));
+      m_sym.RefreshRates();
       return true;
      }
 
-   //--- Open a new trade (market or pending depending on mode)
-   bool              OpenTrade(int signal, double lot, double sl, double tp)
+   //--- Open a new trade
+   bool              OpenTrade(int signal, double lot, double sl, double tp, bool usePendingOrders, int entryOffsetPoints, int tradeNum)
      {
       m_sym.RefreshRates();
-      m_beTriggered = false;
+      double point = m_sym.Point();
+      string comment = m_comment + "_" + ((signal == SIGNAL_BUY) ? "BUY" : "SELL") + "_" + IntegerToString(tradeNum);
 
-      string comment = BuildComment(signal);
-
-      if(!m_pendingMode)
+      if(!usePendingOrders)
         {
-         //--- Market order
+         // Market Order Execution
          if(signal == SIGNAL_BUY)
-           {
-            double price = m_sym.Ask();
             return TryOpen(true, lot, 0, NormalizePrice(sl), NormalizePrice(tp), comment);
-           }
          else
-           {
-            double price = m_sym.Bid();
             return TryOpen(false, lot, 0, NormalizePrice(sl), NormalizePrice(tp), comment);
-           }
         }
       else
         {
-         //--- Pending stop order
-         double point = m_sym.Point();
+         // Pending Stop Order Execution
          if(signal == SIGNAL_BUY)
            {
-            double entry = m_sym.Ask() + m_pendingOffsetPts * point;
+            double entry = m_sym.Ask() + entryOffsetPoints * point;
             entry = NormalizePrice(entry);
-            m_trade.BuyStop(lot, entry, _Symbol, NormalizePrice(sl), NormalizePrice(tp),
-                            ORDER_TIME_GTC, 0, comment);
+            m_trade.BuyStop(lot, entry, _Symbol, NormalizePrice(sl), NormalizePrice(tp), ORDER_TIME_GTC, 0, comment);
            }
          else
            {
-            double entry = m_sym.Bid() - m_pendingOffsetPts * point;
+            double entry = m_sym.Bid() - entryOffsetPoints * point;
             entry = NormalizePrice(entry);
-            m_trade.SellStop(lot, entry, _Symbol, NormalizePrice(sl), NormalizePrice(tp),
-                             ORDER_TIME_GTC, 0, comment);
+            m_trade.SellStop(lot, entry, _Symbol, NormalizePrice(sl), NormalizePrice(tp), ORDER_TIME_GTC, 0, comment);
            }
-         if(m_trade.ResultRetcode() == TRADE_RETCODE_PLACED ||
-            m_trade.ResultRetcode() == TRADE_RETCODE_DONE)
+
+         if(m_trade.ResultRetcode() == TRADE_RETCODE_PLACED || m_trade.ResultRetcode() == TRADE_RETCODE_DONE)
            {
-            m_pend.ticket    = m_trade.ResultOrder();
-            m_pend.signal    = signal;
-            m_pend.openedBar = iTime(_Symbol, PERIOD_CURRENT, 0);
-            m_pend.barCount  = 0;
-            m_hasPending     = true;
             if(m_log != NULL)
-               m_log.Info(__FUNCTION__, "Pending order placed | ticket=" +
-                          IntegerToString((int)m_pend.ticket));
+               m_log.Info(__FUNCTION__, "Pending stop order placed | ticket=" + IntegerToString((int)m_trade.ResultOrder()));
             return true;
            }
          if(m_log != NULL)
-            m_log.Error(__FUNCTION__, "Pending order failed | rc=" +
-                        IntegerToString((int)m_trade.ResultRetcode()));
+            m_log.Error(__FUNCTION__, "Pending order placement failed | rc=" + IntegerToString((int)m_trade.ResultRetcode()));
          return false;
         }
      }
 
-   //--- Close the EA's open position on current symbol
-   bool              ClosePosition()
+   //--- Get Last Entry Price
+   double            GetLastEntryPrice(int signal)
      {
-      ulong ticket = FindOpenPosition();
-      if(ticket == 0) return false;
-      m_trade.PositionClose(ticket, m_slippage);
-      bool ok = (m_trade.ResultRetcode() == TRADE_RETCODE_DONE);
-      if(m_log != NULL)
+      double lastPrice = 0.0;
+      datetime lastTime = 0;
+      ENUM_POSITION_TYPE targetType = (signal == SIGNAL_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
         {
-         if(ok) m_log.Info(__FUNCTION__, "Position closed | ticket=" + IntegerToString((int)ticket));
-         else   m_log.Error(__FUNCTION__, "Close failed | rc=" + IntegerToString((int)m_trade.ResultRetcode()));
+         ulong ticket = PositionGetTicket(i);
+         if(!ticket) continue;
+         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber &&
+            (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE) == targetType)
+           {
+            datetime openTime = (datetime)PositionGetInteger(POSITION_TIME);
+            if(openTime > lastTime)
+              {
+               lastTime = openTime;
+               lastPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+              }
+           }
         }
-      return ok;
+      return lastPrice;
      }
 
-   //--- Close all positions managed by this EA (for kill switch)
+   //--- Get Last Entry Time
+   datetime          GetLastEntryTime(int signal)
+     {
+      datetime lastTime = 0;
+      ENUM_POSITION_TYPE targetType = (signal == SIGNAL_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong ticket = PositionGetTicket(i);
+         if(!ticket) continue;
+         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber &&
+            (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE) == targetType)
+           {
+            datetime openTime = (datetime)PositionGetInteger(POSITION_TIME);
+            if(openTime > lastTime)
+              {
+               lastTime = openTime;
+              }
+           }
+        }
+      return lastTime;
+     }
+
+   //--- Close a position with a custom comment
+   bool              ClosePositionWithComment(ulong ticket, string closeComment)
+     {
+      if(!m_pos.SelectByTicket(ticket)) return false;
+      
+      MqlTradeRequest request;
+      MqlTradeResult result;
+      ZeroMemory(request);
+      ZeroMemory(result);
+      
+      request.action       = TRADE_ACTION_DEAL;
+      request.position     = ticket;
+      request.symbol       = m_pos.Symbol();
+      request.volume       = m_pos.Volume();
+      request.deviation    = m_slippage;
+      request.magic        = m_magicNumber;
+      
+      // Determine order type to close
+      if(m_pos.PositionType() == POSITION_TYPE_BUY)
+        {
+         request.type = ORDER_TYPE_SELL;
+         request.price = m_sym.Bid();
+        }
+      else
+        {
+         request.type = ORDER_TYPE_BUY;
+         request.price = m_sym.Ask();
+        }
+      
+      request.comment = closeComment;
+      
+      if(!m_trade.OrderSend(request, result))
+        {
+         if(m_log != NULL)
+            m_log.Error(__FUNCTION__, "CTrade::OrderSend failed for ticket=" + IntegerToString(ticket) + 
+                        " | retcode=" + IntegerToString(result.retcode));
+         return false;
+        }
+      return true;
+     }
+
+   //--- Close positions for a particular direction
+   void              ClosePositions(int direction)
+     {
+      ENUM_POSITION_TYPE targetType = (direction == SIGNAL_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong t = PositionGetTicket(i);
+         if(!t) continue;
+         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber &&
+            (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE) == targetType)
+           {
+            if(!m_pos.SelectByTicket(t)) continue;
+            
+            // Get trade number from the open comment
+            string openComment = m_pos.Comment();
+            int tradeNum = 0;
+            int lastUnderscore = StringFind(openComment, "_", StringLen(openComment) - 3);
+            if(lastUnderscore >= 0)
+              {
+               string numStr = StringSubstr(openComment, lastUnderscore + 1);
+               tradeNum = (int)StringToInteger(numStr);
+              }
+            
+            double profit = m_pos.Profit() + m_pos.Swap() + m_pos.Commission();
+            string closeComment = "Close_" + (tradeNum > 0 ? "N" + IntegerToString(tradeNum) : "Unk") + "_P" + DoubleToString(profit, 2);
+            
+            if(ClosePositionWithComment(t, closeComment))
+              {
+               if(m_log != NULL)
+                  m_log.Info(__FUNCTION__, "Closed position ticket=" + IntegerToString(t) + 
+                             " | Trade=" + IntegerToString(tradeNum) + 
+                             " | Profit=" + DoubleToString(profit, 2));
+              }
+           }
+        }
+     }
+
+   //--- Close all positions and delete pending stop orders
    void              CloseAllPositions()
      {
       for(int i = PositionsTotal() - 1; i >= 0; i--)
@@ -266,12 +271,34 @@ public:
          if(!t) continue;
          if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
             (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber)
-            m_trade.PositionClose(t, m_slippage);
+           {
+            if(!m_pos.SelectByTicket(t)) continue;
+            
+            string openComment = m_pos.Comment();
+            int tradeNum = 0;
+            int lastUnderscore = StringFind(openComment, "_", StringLen(openComment) - 3);
+            if(lastUnderscore >= 0)
+              {
+               string numStr = StringSubstr(openComment, lastUnderscore + 1);
+               tradeNum = (int)StringToInteger(numStr);
+              }
+            
+            double profit = m_pos.Profit() + m_pos.Swap() + m_pos.Commission();
+            string closeComment = "Close_" + (tradeNum > 0 ? "N" + IntegerToString(tradeNum) : "Unk") + "_P" + DoubleToString(profit, 2);
+            
+            if(ClosePositionWithComment(t, closeComment))
+              {
+               if(m_log != NULL)
+                  m_log.Info(__FUNCTION__, "Closed position ticket=" + IntegerToString(t) + 
+                             " | Trade=" + IntegerToString(tradeNum) + 
+                             " | Profit=" + DoubleToString(profit, 2));
+              }
+           }
         }
       CancelPendingOrders();
      }
 
-   //--- Cancel all pending orders for this EA
+   //--- Cancel pending orders for this Magic Number
    void              CancelPendingOrders()
      {
       for(int i = OrdersTotal() - 1; i >= 0; i--)
@@ -282,178 +309,200 @@ public:
             (int)OrderGetInteger(ORDER_MAGIC) == m_magicNumber)
             m_trade.OrderDelete(t);
         }
-      m_hasPending = false;
      }
 
-   //--- Cancel pending if opposite signal fires
-   void              CancelPendingOnOpposite(int newSignal)
+   //--- Trailing stop logic for single positions
+   void              ManageTrailingStop(int signal, int trailingPoints, int trailingStepPoints)
      {
-      if(m_hasPending && m_pend.signal != newSignal)
-        {
-         m_trade.OrderDelete(m_pend.ticket);
-         m_hasPending = false;
-         if(m_log != NULL)
-            m_log.Info(__FUNCTION__, "Pending cancelled on opposite signal");
-        }
-     }
-
-   //--- Handle pending order expiry (call on each new bar)
-   void              CheckPendingExpiry()
-     {
-      if(!m_hasPending) return;
-      //--- Check if order still exists
-      bool stillOpen = false;
-      for(int i = OrdersTotal() - 1; i >= 0; i--)
-        {
-         if(OrderGetTicket(i) == m_pend.ticket) { stillOpen = true; break; }
-        }
-      if(!stillOpen) { m_hasPending = false; return; }
-
-      m_pend.barCount++;
-      if(m_pend.barCount >= m_pendingExpireBars)
-        {
-         m_trade.OrderDelete(m_pend.ticket);
-         m_hasPending = false;
-         if(m_log != NULL)
-            m_log.Info(__FUNCTION__,
-                       "Pending expired after " + IntegerToString(m_pend.barCount) + " bars");
-        }
-     }
-
-   //--- Trailing stop management — call each tick on open positions
-   void              ManageTrailingStop(double atrValue, double supertrendBand)
-     {
-      ulong ticket = FindOpenPosition();
-      if(ticket == 0) return;
-      if(!m_pos.SelectByTicket(ticket)) return;
-
-      double currentSL  = m_pos.StopLoss();
-      double openPrice  = m_pos.PriceOpen();
-      double point      = m_sym.Point();
-      double tickSize   = m_sym.TickSize();
-      int    digits     = (int)m_sym.Digits();
-      bool   isBuy      = (m_pos.PositionType() == POSITION_TYPE_BUY);
-      double stepPoints = m_trailingStep * point;
+      if(trailingPoints <= 0) return;
+      double point = m_sym.Point();
+      double tickSize = m_sym.TickSize();
+      int digits = (int)m_sym.Digits();
+      double step = trailingStepPoints * point;
 
       m_sym.RefreshRates();
       double bid = m_sym.Bid();
       double ask = m_sym.Ask();
 
-      double newSL = currentSL;
-
-      if(isBuy)
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
         {
-         switch(m_trailingMode)
+         ulong ticket = PositionGetTicket(i);
+         if(!ticket) continue;
+         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber)
            {
-            case TRAIL_ATR:
-               newSL = bid - m_trailAtrMult * atrValue;
-               break;
-            case TRAIL_FIXED_PIPS:
-               newSL = bid - m_trailFixedPips * point;
-               break;
-            case TRAIL_SUPERTREND:
-               newSL = supertrendBand;
-               break;
-           }
-         //--- Invariant: SL only moves UP for BUY trades
-         if(newSL <= currentSL + stepPoints) return;
-         //--- Respect break-even floor
-         if(m_beTriggered && newSL < openPrice + m_beOffsetPips * point)
-            newSL = openPrice + m_beOffsetPips * point;
-        }
-      else // SELL
-        {
-         switch(m_trailingMode)
-           {
-            case TRAIL_ATR:
-               newSL = ask + m_trailAtrMult * atrValue;
-               break;
-            case TRAIL_FIXED_PIPS:
-               newSL = ask + m_trailFixedPips * point;
-               break;
-            case TRAIL_SUPERTREND:
-               newSL = supertrendBand;
-               break;
-           }
-         //--- Invariant: SL only moves DOWN for SELL trades
-         if(newSL >= currentSL - stepPoints) return;
-         //--- Respect break-even floor
-         if(m_beTriggered && newSL > openPrice - m_beOffsetPips * point)
-            newSL = openPrice - m_beOffsetPips * point;
-        }
+            if(!m_pos.SelectByTicket(ticket)) continue;
+            
+            double currentSL = m_pos.StopLoss();
+            double newSL = currentSL;
 
-      //--- Normalize and apply
-      newSL = NormalizeDouble(MathRound(newSL / tickSize) * tickSize, digits);
-      double currentTP = m_pos.TakeProfit();
-      m_trade.PositionModify(ticket, newSL, currentTP);
-      if(m_trade.ResultRetcode() != TRADE_RETCODE_DONE && m_log != NULL)
-         m_log.Warn(__FUNCTION__, "Trail modify failed | rc=" +
-                    IntegerToString((int)m_trade.ResultRetcode()));
+            if(m_pos.PositionType() == POSITION_TYPE_BUY && signal == SIGNAL_BUY)
+              {
+               newSL = bid - trailingPoints * point;
+               if(newSL > currentSL + step)
+                 {
+                  newSL = NormalizeDouble(MathRound(newSL / tickSize) * tickSize, digits);
+                  m_trade.PositionModify(ticket, newSL, m_pos.TakeProfit());
+                 }
+              }
+            else if(m_pos.PositionType() == POSITION_TYPE_SELL && signal == SIGNAL_SELL)
+              {
+               newSL = ask + trailingPoints * point;
+               if(newSL < currentSL - step || currentSL <= 0)
+                 {
+                  newSL = NormalizeDouble(MathRound(newSL / tickSize) * tickSize, digits);
+                  m_trade.PositionModify(ticket, newSL, m_pos.TakeProfit());
+                 }
+              }
+           }
+        }
      }
 
-   //--- Break-even logic — call each tick
-   void              ManageBreakEven()
+   //--- Break-even logic for single positions
+   void              ManageBreakEven(int beTriggerPoints, int beOffsetPoints)
      {
-      if(!m_useBreakEven || m_beTriggered) return;
-      ulong ticket = FindOpenPosition();
-      if(ticket == 0) return;
-      if(!m_pos.SelectByTicket(ticket)) return;
-
-      double openPrice = m_pos.PriceOpen();
-      double currentSL = m_pos.StopLoss();
-      double point     = m_sym.Point();
-      double tickSize  = m_sym.TickSize();
-      int    digits    = (int)m_sym.Digits();
-      bool   isBuy     = (m_pos.PositionType() == POSITION_TYPE_BUY);
-      double triggerDist = m_beTriggerPips * point;
-      double offsetDist  = m_beOffsetPips * point;
+      if(beTriggerPoints <= 0) return;
+      double point = m_sym.Point();
+      double tickSize = m_sym.TickSize();
+      int digits = (int)m_sym.Digits();
 
       m_sym.RefreshRates();
       double bid = m_sym.Bid();
       double ask = m_sym.Ask();
 
-      double newSL = currentSL;
-      bool   doModify = false;
-
-      if(isBuy && bid >= openPrice + triggerDist)
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
         {
-         newSL     = openPrice + offsetDist;
-         doModify  = (newSL > currentSL);
-        }
-      else if(!isBuy && ask <= openPrice - triggerDist)
-        {
-         newSL     = openPrice - offsetDist;
-         doModify  = (newSL < currentSL || currentSL <= 0);
-        }
-
-      if(doModify)
-        {
-         newSL = NormalizeDouble(MathRound(newSL / tickSize) * tickSize, digits);
-         m_trade.PositionModify(ticket, newSL, m_pos.TakeProfit());
-         if(m_trade.ResultRetcode() == TRADE_RETCODE_DONE)
+         ulong ticket = PositionGetTicket(i);
+         if(!ticket) continue;
+         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber)
            {
-            m_beTriggered = true;
-            if(m_log != NULL)
-               m_log.Info(__FUNCTION__,
-                          "Break-even set | newSL=" + DoubleToString(newSL, digits));
+            if(!m_pos.SelectByTicket(ticket)) continue;
+            
+            double openPrice = m_pos.PriceOpen();
+            double currentSL = m_pos.StopLoss();
+            double newSL = currentSL;
+            bool doModify = false;
+
+            if(m_pos.PositionType() == POSITION_TYPE_BUY)
+              {
+               if(bid >= openPrice + beTriggerPoints * point)
+                 {
+                  newSL = openPrice + beOffsetPoints * point;
+                  doModify = (newSL > currentSL);
+                 }
+              }
+            else if(m_pos.PositionType() == POSITION_TYPE_SELL)
+              {
+               if(ask <= openPrice - beTriggerPoints * point)
+                 {
+                  newSL = openPrice - beOffsetPoints * point;
+                  doModify = (newSL < currentSL || currentSL <= 0);
+                 }
+              }
+
+            if(doModify)
+              {
+               newSL = NormalizeDouble(MathRound(newSL / tickSize) * tickSize, digits);
+               m_trade.PositionModify(ticket, newSL, m_pos.TakeProfit());
+              }
            }
-         else if(m_log != NULL)
-            m_log.Warn(__FUNCTION__, "BE modify failed | rc=" +
-                       IntegerToString((int)m_trade.ResultRetcode()));
         }
      }
 
-   //--- Query open position direction (SIGNAL_BUY / SIGNAL_SELL / SIGNAL_NONE)
-   int               GetOpenPositionSide()
+   //--- Basket exit manager
+   void              ManageBasketExits(int signal, int basketTPPoints, double basketTPUSD, int basketSLPoints, double basketSLUSD, int exitOffsetPoints)
      {
-      ulong t = FindOpenPosition();
-      if(t == 0) return SIGNAL_NONE;
-      if(!m_pos.SelectByTicket(t)) return SIGNAL_NONE;
-      return (m_pos.PositionType() == POSITION_TYPE_BUY) ? SIGNAL_BUY : SIGNAL_SELL;
-     }
+      int totalPos = 0;
+      double totalPnL = 0.0;
+      double totalEntry = 0.0;
 
-   bool              HasPendingOrder() const { return m_hasPending; }
-   bool              IsBreakEvenTriggered() const { return m_beTriggered; }
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong ticket = PositionGetTicket(i);
+         if(!ticket) continue;
+         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            (int)PositionGetInteger(POSITION_MAGIC) == m_magicNumber)
+           {
+            ENUM_POSITION_TYPE type = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+            if((signal == SIGNAL_BUY && type == POSITION_TYPE_BUY) ||
+               (signal == SIGNAL_SELL && type == POSITION_TYPE_SELL))
+              {
+               totalPos++;
+               totalPnL += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP) + PositionGetDouble(POSITION_COMMISSION);
+               totalEntry += PositionGetDouble(POSITION_PRICE_OPEN);
+              }
+           }
+        }
+
+      if(totalPos == 0) return;
+
+      double avgEntry = totalEntry / totalPos;
+      m_sym.RefreshRates();
+      double point = m_sym.Point();
+      bool shouldClose = false;
+      string reason = "";
+
+      if(signal == SIGNAL_BUY)
+        {
+         double bid = m_sym.Bid();
+         double currentProfitPts = (bid - avgEntry) / point;
+
+         if(currentProfitPts >= (basketTPPoints + exitOffsetPoints))
+           {
+            shouldClose = true;
+            reason = "Basket TP Points Reached";
+           }
+         else if(basketTPUSD > 0 && totalPnL >= basketTPUSD)
+           {
+            shouldClose = true;
+            reason = "Basket TP USD Reached";
+           }
+         else if(currentProfitPts <= -(basketSLPoints - exitOffsetPoints))
+           {
+            shouldClose = true;
+            reason = "Basket SL Points Reached";
+           }
+         else if(basketSLUSD > 0 && totalPnL <= -basketSLUSD)
+           {
+            shouldClose = true;
+            reason = "Basket SL USD Reached";
+           }
+        }
+      else if(signal == SIGNAL_SELL)
+        {
+         double ask = m_sym.Ask();
+         double currentProfitPts = (avgEntry - ask) / point;
+
+         if(currentProfitPts >= (basketTPPoints + exitOffsetPoints))
+           {
+            shouldClose = true;
+            reason = "Basket TP Points Reached";
+           }
+         else if(basketTPUSD > 0 && totalPnL >= basketTPUSD)
+           {
+            shouldClose = true;
+            reason = "Basket TP USD Reached";
+           }
+         else if(currentProfitPts <= -(basketSLPoints - exitOffsetPoints))
+           {
+            shouldClose = true;
+            reason = "Basket SL Points Reached";
+           }
+         else if(basketSLUSD > 0 && totalPnL <= -basketSLUSD)
+           {
+            shouldClose = true;
+            reason = "Basket SL USD Reached";
+           }
+        }
+
+      if(shouldClose)
+        {
+         if(m_log != NULL)
+            m_log.Info(__FUNCTION__, "Closing Basket: " + reason + " | Positions=" + IntegerToString(totalPos) + " | Total PnL=" + DoubleToString(totalPnL, 2));
+         CloseAllPositions();
+        }
+     }
   };
 
 #endif // TRADE_EXECUTOR_MQH

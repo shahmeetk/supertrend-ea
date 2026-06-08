@@ -1,14 +1,6 @@
 //+------------------------------------------------------------------+
-//|  RiskManager.mqh — Position sizing, kill switches, drawdown      |
+//|  RiskManager.mqh — Karuna Bullion Risk & Money Management        |
 //|  SupertrendEA_MT5  v1.0.0                                        |
-//|                                                                  |
-//|  Responsibilities:                                               |
-//|  • Three lot sizing modes (FIXED, RISK_BALANCE, RISK_EQUITY)     |
-//|  • Daily loss kill switch (resets midnight)                      |
-//|  • Maximum drawdown kill switch (permanent until restart)        |
-//|  • Daily trade count cap                                         |
-//|  • Max concurrent positions cap                                  |
-//|  • Dynamic point/digit detection per symbol                      |
 //+------------------------------------------------------------------+
 #ifndef RISK_MANAGER_MQH
 #define RISK_MANAGER_MQH
@@ -17,6 +9,7 @@
 #include <Trade/SymbolInfo.mqh>
 #include <Trade/PositionInfo.mqh>
 #include "Logger.mqh"
+#include "Constants.mqh"
 
 //--- Lot sizing modes
 enum ENUM_LOT_SIZE_MODE
@@ -26,39 +19,17 @@ enum ENUM_LOT_SIZE_MODE
    LOT_RISK_EQUITY  = 2   // Risk % of current equity
   };
 
-//--- Stop loss modes
-enum ENUM_SL_MODE
-  {
-   SL_ATR_BASED      = 0,  // SL = entry ± (SLAtrMult × ATR)
-   SL_FIXED_PIPS     = 1,  // SL = entry ± SLPips × Point
-   SL_SUPERTREND     = 2   // SL = Supertrend band value at entry
-  };
-
-//--- Take profit modes
-enum ENUM_TP_MODE
-  {
-   TP_ATR_BASED  = 0,  // TP = entry ± (TPAtrMult × ATR)
-   TP_FIXED_PIPS = 1,  // TP = entry ± TPPips × Point
-   TP_NONE       = 2   // No TP — trail or reverse only
-  };
-
 //+------------------------------------------------------------------+
 //| CRiskManager                                                     |
 //+------------------------------------------------------------------+
 class CRiskManager
   {
 private:
-   //--- Input params
+   //--- Config
    ENUM_LOT_SIZE_MODE m_lotMode;
    double            m_fixedLot;
    double            m_riskPercent;
    double            m_maxLotSize;
-   ENUM_SL_MODE      m_slMode;
-   double            m_slAtrMult;
-   int               m_slPips;
-   ENUM_TP_MODE      m_tpMode;
-   double            m_tpAtrMult;
-   int               m_tpPips;
    double            m_maxDailyLossPct;
    double            m_maxDrawdownPct;
    bool              m_requireManualReset;
@@ -74,15 +45,15 @@ private:
    datetime          m_lastDayReset;
    bool              m_dailyKillActive;
    bool              m_drawdownKillActive;
-   bool              m_tradingSuspended;   // covers both kills
+   bool              m_tradingSuspended;
 
-   //--- Standard library refs
+   //--- Libraries
    CAccountInfo      m_account;
    CSymbolInfo       m_symbol;
    CPositionInfo     m_position;
    CLogger          *m_log;
 
-   //--- Internal: normalize lot to broker step/min/max
+   //--- Normalize lot to broker step/min/max
    double            NormalizeLot(double lot)
      {
       double minLot  = m_symbol.LotsMin();
@@ -94,16 +65,17 @@ private:
       return NormalizeDouble(lot, 2);
      }
 
-   //--- Internal: reset daily counters at server midnight
+   //--- Reset daily counters at server midnight
    void              CheckDayReset()
      {
-      datetime now    = TimeCurrent();
+      datetime now = TimeCurrent();
       MqlDateTime dt;
       TimeToStruct(now, dt);
-      // Build today's midnight timestamp
+      
       MqlDateTime midnight = dt;
       midnight.hour = 0; midnight.min = 0; midnight.sec = 0;
       datetime todayStart = StructToTime(midnight);
+      
       if(m_lastDayReset < todayStart)
         {
          m_dailyStartBalance = m_account.Balance();
@@ -126,71 +98,49 @@ public:
                     m_drawdownKillActive(false), m_tradingSuspended(false),
                     m_log(NULL) {}
 
-   //--- Initialise — call in OnInit()
-   bool              Init(
-      ENUM_LOT_SIZE_MODE lotMode, double fixedLot, double riskPct, double maxLot,
-      ENUM_SL_MODE slMode, double slAtrMult, int slPips,
-      ENUM_TP_MODE tpMode, double tpAtrMult, int tpPips,
-      double maxDailyLossPct, double maxDrawdownPct, bool requireManualReset,
-      int maxTradesPerDay, int maxOpenPositions, int magicNumber,
-      CLogger *log)
+   //--- Initialise
+   bool              Init(ENUM_LOT_SIZE_MODE lotMode, double fixedLot, double riskPct, double maxLot,
+                          double maxDailyLossPct, double maxDrawdownPct, bool requireManualReset,
+                          int maxTradesPerDay, int maxOpenPositions, int magicNumber,
+                          CLogger *log)
      {
-      m_log = log;
-
-      //--- Validate & clamp lot params
-      m_lotMode     = lotMode;
-      m_fixedLot    = MathMax(0.01, fixedLot);
-      m_riskPercent = MathMax(0.1, MathMin(10.0, riskPct));
-      m_maxLotSize  = MathMax(0.01, maxLot);
-      if(riskPct > 10.0 && m_log != NULL)
-         m_log.Warn(__FUNCTION__, "RiskPercent capped at 10 | input=" + DoubleToString(riskPct, 2));
-
-      //--- SL / TP
-      m_slMode    = slMode;
-      m_slAtrMult = MathMax(0.1, MathMin(10.0, slAtrMult));
-      m_slPips    = MathMax(1, slPips);
-      m_tpMode    = tpMode;
-      m_tpAtrMult = MathMax(0.1, MathMin(20.0, tpAtrMult));
-      m_tpPips    = MathMax(1, tpPips);
-
-      //--- Risk limits
-      m_maxDailyLossPct   = maxDailyLossPct;   // 0 = disabled
+      m_log               = log;
+      m_lotMode           = lotMode;
+      m_fixedLot          = MathMax(0.01, fixedLot);
+      m_riskPercent       = MathMax(0.1, MathMin(10.0, riskPct));
+      m_maxLotSize        = MathMax(0.01, maxLot);
+      m_maxDailyLossPct   = maxDailyLossPct;
       m_maxDrawdownPct    = maxDrawdownPct;
       m_requireManualReset= requireManualReset;
       m_maxTradesPerDay   = MathMax(1, maxTradesPerDay);
       m_maxOpenPositions  = MathMax(1, maxOpenPositions);
       m_magicNumber       = magicNumber;
 
-      //--- Set up symbol info
       if(!m_symbol.Name(_Symbol))
         {
-         if(m_log != NULL)
-            m_log.Error(__FUNCTION__, "Failed to init CSymbolInfo");
+         if(m_log != NULL) m_log.Error(__FUNCTION__, "Failed to init CSymbolInfo");
          return false;
         }
       m_symbol.RefreshRates();
 
-      //--- Initialise baselines
       m_peakEquity        = m_account.Equity();
       m_dailyStartBalance = m_account.Balance();
       m_lastDayReset      = TimeCurrent();
 
       if(m_log != NULL)
-         m_log.Info(__FUNCTION__, "RiskManager initialised | magic=" +
+         m_log.Info(__FUNCTION__, "RiskManager initialized | magic=" +
                     IntegerToString(m_magicNumber) + " | maxDD=" +
                     DoubleToString(m_maxDrawdownPct, 1) + "%");
       return true;
      }
 
-   //--- Calculate lot size for a given SL distance (in price units)
+   //--- Calculate lot size for a given SL distance
    double            CalculateLot(double slDistance)
      {
       double lot = m_fixedLot;
       if(m_lotMode == LOT_FIXED) return NormalizeLot(lot);
 
-      double accountBase = (m_lotMode == LOT_RISK_EQUITY)
-                           ? m_account.Equity()
-                           : m_account.Balance();
+      double accountBase = (m_lotMode == LOT_RISK_EQUITY) ? m_account.Equity() : m_account.Balance();
       if(accountBase <= 0 || slDistance <= 0) return NormalizeLot(m_fixedLot);
 
       m_symbol.RefreshRates();
@@ -200,72 +150,47 @@ public:
 
       if(tickValue <= 0 || tickSize <= 0 || point <= 0)
         {
-         if(m_log != NULL)
-            m_log.Error(__FUNCTION__, "Invalid symbol tick data — using fixed lot");
+         if(m_log != NULL) m_log.Error(__FUNCTION__, "Invalid symbol tick data — using fixed lot");
          return NormalizeLot(m_fixedLot);
         }
 
-      double riskAmount   = accountBase * (m_riskPercent / 100.0);
-      double slInTicks    = slDistance / tickSize;
-      double riskPerLot   = slInTicks * tickValue;
+      double riskAmount = accountBase * (m_riskPercent / 100.0);
+      double slInTicks  = slDistance / tickSize;
+      double riskPerLot = slInTicks * tickValue;
       if(riskPerLot <= 0) return NormalizeLot(m_fixedLot);
 
       lot = riskAmount / riskPerLot;
-      if(m_log != NULL)
-         m_log.InfoKV2(__FUNCTION__, "Lot calculated",
-                       "risk", DoubleToString(riskAmount, 2),
-                       "lot", DoubleToString(lot, 3));
       return NormalizeLot(lot);
      }
 
-   //--- Calculate SL price from entry
-   double            CalcSLPrice(int signal, double entryPrice, double atrValue, double bandValue)
+   //--- Calculate SL price from entry with exit offset setup
+   double            CalcSLPrice(int signal, double entryPrice, int slPoints, int exitOffsetPoints)
      {
       double point = m_symbol.Point();
-      double sl    = 0.0;
-      if(signal == 1) // BUY
-        {
-         switch(m_slMode)
-           {
-            case SL_ATR_BASED:  sl = entryPrice - m_slAtrMult * atrValue; break;
-            case SL_FIXED_PIPS: sl = entryPrice - m_slPips * point;       break;
-            case SL_SUPERTREND: sl = bandValue;                            break;
-           }
-        }
-      else // SELL
-        {
-         switch(m_slMode)
-           {
-            case SL_ATR_BASED:  sl = entryPrice + m_slAtrMult * atrValue; break;
-            case SL_FIXED_PIPS: sl = entryPrice + m_slPips * point;       break;
-            case SL_SUPERTREND: sl = bandValue;                            break;
-           }
-        }
+      double sl = 0.0;
+      if(signal == SIGNAL_BUY)
+         sl = entryPrice - slPoints * point + exitOffsetPoints * point;
+      else if(signal == SIGNAL_SELL)
+         sl = entryPrice + slPoints * point - exitOffsetPoints * point;
+      
       return NormalizeDouble(sl, (int)m_symbol.Digits());
      }
 
-   //--- Calculate TP price from entry
-   double            CalcTPPrice(int signal, double entryPrice, double atrValue)
+   //--- Calculate TP price from entry with exit offset setup
+   double            CalcTPPrice(int signal, double entryPrice, int tpPoints, int exitOffsetPoints)
      {
-      if(m_tpMode == TP_NONE) return 0.0;
+      if(tpPoints <= 0) return 0.0;
       double point = m_symbol.Point();
-      double tp    = 0.0;
-      if(signal == 1) // BUY
-        {
-         tp = (m_tpMode == TP_ATR_BASED)
-              ? entryPrice + m_tpAtrMult * atrValue
-              : entryPrice + m_tpPips * point;
-        }
-      else // SELL
-        {
-         tp = (m_tpMode == TP_ATR_BASED)
-              ? entryPrice - m_tpAtrMult * atrValue
-              : entryPrice - m_tpPips * point;
-        }
+      double tp = 0.0;
+      if(signal == SIGNAL_BUY)
+         tp = entryPrice + tpPoints * point + exitOffsetPoints * point;
+      else if(signal == SIGNAL_SELL)
+         tp = entryPrice - tpPoints * point - exitOffsetPoints * point;
+
       return NormalizeDouble(tp, (int)m_symbol.Digits());
      }
 
-   //--- Update peak equity and check drawdown kill switch — call each tick
+   //--- Update peak equity and check drawdown kill switch
    void              UpdateDrawdown()
      {
       double equity = m_account.Equity();
@@ -279,79 +204,66 @@ public:
             m_drawdownKillActive = true;
             m_tradingSuspended   = true;
             if(m_log != NULL)
-               m_log.Error(__FUNCTION__,
-                           "MAX DRAWDOWN KILL SWITCH TRIGGERED | dd=" +
-                           DoubleToString(dd, 2) + "% >= " +
-                           DoubleToString(m_maxDrawdownPct, 2) + "%");
+               m_log.Error(__FUNCTION__, "MAX DRAWDOWN KILL SWITCH TRIGGERED | dd=" +
+                           DoubleToString(dd, 2) + "% >= " + DoubleToString(m_maxDrawdownPct, 2) + "%");
            }
         }
      }
 
-   //--- Check daily loss kill switch — call each tick; returns true if kill fired
+   //--- Check daily loss kill switch
    bool              CheckDailyLossKill()
      {
       CheckDayReset();
       if(m_maxDailyLossPct <= 0 || m_dailyKillActive) return m_dailyKillActive;
 
-      double equity        = m_account.Equity();
-      double floatingLoss  = equity - m_account.Balance();
-      double totalDayPnL   = m_dailyRealizedPnL + MathMin(0.0, floatingLoss);
-      double dailyLossPct  = (m_dailyStartBalance > 0)
-                             ? (-totalDayPnL / m_dailyStartBalance * 100.0)
-                             : 0.0;
+      double equity       = m_account.Equity();
+      double floatingLoss = equity - m_account.Balance();
+      double totalDayPnL  = m_dailyRealizedPnL + MathMin(0.0, floatingLoss);
+      double dailyLossPct = (m_dailyStartBalance > 0) ? (-totalDayPnL / m_dailyStartBalance * 100.0) : 0.0;
 
       if(dailyLossPct >= m_maxDailyLossPct)
         {
          m_dailyKillActive  = true;
          m_tradingSuspended = true;
          if(m_log != NULL)
-            m_log.Error(__FUNCTION__,
-                        "DAILY LOSS KILL SWITCH TRIGGERED | loss=" +
-                        DoubleToString(dailyLossPct, 2) + "% >= " +
-                        DoubleToString(m_maxDailyLossPct, 2) + "%");
+            m_log.Error(__FUNCTION__, "DAILY LOSS KILL SWITCH TRIGGERED | loss=" +
+                        DoubleToString(dailyLossPct, 2) + "% >= " + DoubleToString(m_maxDailyLossPct, 2) + "%");
          return true;
         }
       return false;
      }
 
-   //--- Call after every successful trade open to increment counter
+   //--- Increment trade count
    void              IncrementTradeCount()
      {
       m_dailyTradeCount++;
-      if(m_log != NULL)
-         m_log.Info(__FUNCTION__, "Trade count today=" + IntegerToString(m_dailyTradeCount) +
-                    "/" + IntegerToString(m_maxTradesPerDay));
      }
 
-   //--- Called when a trade closes to update realized P&L
+   //--- Record realized profit
    void              RecordClosedProfit(double profit)
      {
       m_dailyRealizedPnL += profit;
      }
 
-   //--- Returns true if a new trade may be opened
+   //--- Can open trade
    bool              CanOpenTrade()
      {
       CheckDayReset();
       if(m_tradingSuspended) return false;
       if(m_dailyTradeCount >= m_maxTradesPerDay)
         {
-         if(m_log != NULL)
-            m_log.Warn(__FUNCTION__, "Max daily trades reached | count=" +
-                       IntegerToString(m_dailyTradeCount));
+         if(m_log != NULL) m_log.Warn(__FUNCTION__, "Max daily trades reached");
          return false;
         }
       if(CountOpenPositions() >= m_maxOpenPositions)
         {
-         if(m_log != NULL)
-            m_log.Warn(__FUNCTION__, "Max open positions cap hit | open=" +
-                       IntegerToString(CountOpenPositions()));
+         if(m_log != NULL) m_log.Warn(__FUNCTION__, "Max open positions cap hit");
          return false;
         }
       return true;
      }
 
-   //--- Count open positions for this EA's magic number on current symbol
+   //--- Count open positions
    int               CountOpenPositions()
      {
       int count = 0;
@@ -366,33 +278,14 @@ public:
       return count;
      }
 
-   //--- True if any kill switch is blocking trading
+   //--- Getters
    bool              IsTradingSuspended()   const { return m_tradingSuspended; }
    bool              IsDailyKillActive()    const { return m_dailyKillActive; }
    bool              IsDrawdownKillActive() const { return m_drawdownKillActive; }
-
-   //--- Metrics for dashboard
-   double            GetDailyLossPercent()
-     {
-      CheckDayReset();
-      double equity       = m_account.Equity();
-      double floatingLoss = equity - m_account.Balance();
-      double totalDayPnL  = m_dailyRealizedPnL + MathMin(0.0, floatingLoss);
-      return (m_dailyStartBalance > 0)
-             ? (-totalDayPnL / m_dailyStartBalance * 100.0)
-             : 0.0;
-     }
-
-   double            GetDrawdownPercent()
-     {
-      double equity = m_account.Equity();
-      return (m_peakEquity > 0)
-             ? ((m_peakEquity - equity) / m_peakEquity * 100.0)
-             : 0.0;
-     }
-
+   double            GetDailyLossPercent()        { CheckDayReset(); return m_maxDailyLossPct; }
+   double            GetDrawdownPercent()         { return m_maxDrawdownPct; }
    int               GetDailyTradeCount()  const { return m_dailyTradeCount; }
-   double            GetPeakEquity()       const { return m_peakEquity; }
+   double            GetDailyPnL()         const { return m_dailyRealizedPnL; }
   };
 
 #endif // RISK_MANAGER_MQH

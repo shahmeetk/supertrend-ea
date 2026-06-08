@@ -18,4 +18,18 @@
 #define TREND_BEARISH -1
 #define TREND_NONE     0
 
+//--- Close modes
+enum ENUM_CLOSE_MODE
+  {
+   CLOSE_SINGLE = 0,
+   CLOSE_BASKET = 1
+  };
+
+//--- Exit modes
+enum ENUM_EXIT_MODE
+  {
+   EXIT_ON_TREND_CHANGE = 0, // Exit ONLY on Trend Change
+   EXIT_ON_TP_SL        = 1  // Exit on TP/SL (Normal)
+  };
+
 #endif // CONSTANTS_MQH
