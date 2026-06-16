@@ -1,35 +1,71 @@
 //+------------------------------------------------------------------+
-//|  Constants.mqh — Shared signal and trend constants               |
-//|  SupertrendEA_MT5  v1.0.0                                        |
-//|                                                                  |
-//|  Include this in any .mqh file that uses SIGNAL_* / TREND_*     |
-//|  Provides include-guard safety for multi-file compilation.       |
+//|                                                    Constants.mqh |
+//|                                                        Meet Shah |
+//|                                      https://www.metatrader5.com |
 //+------------------------------------------------------------------+
-#ifndef CONSTANTS_MQH
-#define CONSTANTS_MQH
+#property copyright "Meet Shah"
+#property link      "https://www.metatrader5.com"
+#property version   "1.00"
 
-//--- Signal direction constants
-#define SIGNAL_NONE   0
-#define SIGNAL_BUY    1
-#define SIGNAL_SELL   2
-
-//--- Trend state constants
-#define TREND_BULLISH  1
-#define TREND_BEARISH -1
-#define TREND_NONE     0
-
-//--- Close modes
-enum ENUM_CLOSE_MODE
+//--- Trend Directions
+enum ENUM_TREND_DIRECTION
   {
-   CLOSE_SINGLE = 0,
-   CLOSE_BASKET = 1
+   TREND_NONE     = 0, // No Trend
+   TREND_BULLISH  = 1, // Bullish
+   TREND_BEARISH  = -1 // Bearish
   };
 
-//--- Exit modes
-enum ENUM_EXIT_MODE
+//--- Entry Confirmation Modes
+enum ENUM_ENTRY_CONFIRMATION
   {
-   EXIT_ON_TREND_CHANGE = 0, // Exit ONLY on Trend Change
-   EXIT_ON_TP_SL        = 1  // Exit on TP/SL (Normal)
+   ENTRY_CANDLE_CLOSE = 0, // On Candle Close
+   ENTRY_IMMEDIATE    = 1  // Immediate
   };
 
-#endif // CONSTANTS_MQH
+//--- Bounce Confirmation Modes
+enum ENUM_BOUNCE_CONFIRMATION
+  {
+   BOUNCE_CANDLE_CLOSE           = 0, // Candle Close
+   BOUNCE_WICK_TOUCH_NEXT_CANDLE = 1  // Wick Touch + Next Candle
+  };
+
+//--- Ladder Lot Modes
+enum ENUM_LADDER_LOT_MODE
+  {
+   LOT_FIXED      = 0, // Fixed Lot
+   LOT_SEQUENCE   = 1, // Lot Sequence
+   LOT_MARTINGALE = 2, // Martingale
+   LOT_AUTO_RISK  = 3  // Auto Risk %
+  };
+
+//--- Take Profit Logic
+enum ENUM_TP_LOGIC
+  {
+   TP_TREND_CHANGE = 0, // On Trend Change
+   TP_FIXED        = 1, // Fixed TP
+   TP_BASKET       = 2, // Basket TP
+   TP_TRAILING     = 3, // Trailing
+   TP_COMBINED     = 4  // Combined
+  };
+
+//--- Stop Loss Modes
+enum ENUM_SL_MODE
+  {
+   SL_NONE           = 0, // None
+   SL_FIXED          = 1, // Fixed SL
+   SL_BELOW_ABOVE_ST = 2, // Below/Above Supertrend
+   SL_ATR_BASED      = 3  // ATR-Based
+  };
+
+//--- Session Filter Modes
+enum ENUM_SESSION_FILTER
+  {
+   SESSION_ALL     = 0, // All Sessions
+   SESSION_LONDON  = 1, // London
+   SESSION_NY      = 2, // New York
+   SESSION_ASIAN   = 3, // Asian
+   SESSION_OVERLAP = 4  // Overlap
+  };
+
+// (Removed ENUM_DASHBOARD_CORNER to use built-in ENUM_BASE_CORNER)
+//+------------------------------------------------------------------+

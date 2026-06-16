@@ -1,83 +1,73 @@
 //+------------------------------------------------------------------+
-//|  Logger.mqh — Structured journal logging with severity levels    |
-//|  SupertrendEA_MT5  v1.0.0                                        |
-//|  Outputs: [LEVEL][HH:MM:SS][Function]: Message | K=V pairs       |
+//|                                                       Logger.mqh |
+//|                                                        Meet Shah |
+//|                                      https://www.metatrader5.com |
 //+------------------------------------------------------------------+
-#ifndef LOGGER_MQH
-#define LOGGER_MQH
-
-enum ENUM_LOG_LEVEL
-  {
-   LOG_NONE       = 0,  // No logging
-   LOG_ERROR_ONLY = 1,  // Errors only
-   LOG_ALL        = 2   // INFO + WARN + ERROR
-  };
+#property copyright "Meet Shah"
+#property link      "https://www.metatrader5.com"
+#property version   "1.00"
 
 //+------------------------------------------------------------------+
-//| CLogger — singleton-style structured logger                      |
+//| CLogger class                                                    |
 //+------------------------------------------------------------------+
 class CLogger
   {
 private:
-   ENUM_LOG_LEVEL    m_level;
-   string            m_prefix;
-
-   //--- Format a single log line
-   string            Format(const string level, const string func, const string msg)
-     {
-      MqlDateTime dt;
-      TimeToStruct(TimeCurrent(), dt);
-      return StringFormat("[%s][%02d:%02d:%02d][%s]: %s",
-                          level, dt.hour, dt.min, dt.sec, func, msg);
-     }
+   string            m_ea_name;
+   bool              m_debug_enabled;
 
 public:
-   //--- Initialise with desired level; call once in OnInit()
-   void              Init(ENUM_LOG_LEVEL level, const string eaPrefix = "SupertrendEA")
-     {
-      m_level  = level;
-      m_prefix = eaPrefix;
-     }
+                     CLogger(string ea_name = "SupertrendEA", bool debug_enabled = true);
+                    ~CLogger();
 
-   //--- INFO — normal operational events
-   void              Info(const string func, const string msg)
-     {
-      if(m_level >= LOG_ALL)
-         Print(Format("INFO", func, msg));
-     }
-
-   //--- WARN — parameter clamp, filter block, non-fatal anomaly
-   void              Warn(const string func, const string msg)
-     {
-      if(m_level >= LOG_ALL)
-         Print(Format("WARN", func, msg));
-     }
-
-   //--- ERROR — order failure, handle invalid, critical fault
-   void              Error(const string func, const string msg)
-     {
-      if(m_level >= LOG_ERROR_ONLY)
-         Print(Format("ERR ", func, msg));
-     }
-
-   //--- Convenience: log a key=value pair inline
-   void              InfoKV(const string func, const string msg,
-                            const string key, const string val)
-     {
-      if(m_level >= LOG_ALL)
-         Print(Format("INFO", func, msg + " | " + key + "=" + val));
-     }
-
-   //--- Convenience: log two key=value pairs
-   void              InfoKV2(const string func, const string msg,
-                             const string k1, const string v1,
-                             const string k2, const string v2)
-     {
-      if(m_level >= LOG_ALL)
-         Print(Format("INFO", func, msg +
-                      " | " + k1 + "=" + v1 +
-                      " | " + k2 + "=" + v2));
-     }
+   void              Info(string message);
+   void              Error(string message);
+   void              Debug(string message);
+   void              AlertMsg(string message);
   };
-
-#endif // LOGGER_MQH
+//+------------------------------------------------------------------+
+//| Constructor                                                      |
+//+------------------------------------------------------------------+
+CLogger::CLogger(string ea_name="SupertrendEA", bool debug_enabled=true)
+  {
+   m_ea_name = ea_name;
+   m_debug_enabled = debug_enabled;
+  }
+//+------------------------------------------------------------------+
+//| Destructor                                                       |
+//+------------------------------------------------------------------+
+CLogger::~CLogger()
+  {
+  }
+//+------------------------------------------------------------------+
+//| Log Info                                                         |
+//+------------------------------------------------------------------+
+void CLogger::Info(string message)
+  {
+   PrintFormat("[%s][INFO] %s", m_ea_name, message);
+  }
+//+------------------------------------------------------------------+
+//| Log Error                                                        |
+//+------------------------------------------------------------------+
+void CLogger::Error(string message)
+  {
+   PrintFormat("[%s][ERROR] %s", m_ea_name, message);
+  }
+//+------------------------------------------------------------------+
+//| Log Debug                                                        |
+//+------------------------------------------------------------------+
+void CLogger::Debug(string message)
+  {
+   if(m_debug_enabled)
+      PrintFormat("[%s][DEBUG] %s", m_ea_name, message);
+  }
+//+------------------------------------------------------------------+
+//| Alert Message                                                    |
+//+------------------------------------------------------------------+
+void CLogger::AlertMsg(string message)
+  {
+   string full_msg = StringFormat("[%s] %s", m_ea_name, message);
+   Alert(full_msg);
+   PrintFormat("[%s][ALERT] %s", m_ea_name, message);
+  }
+//+------------------------------------------------------------------+

@@ -1,0 +1,946 @@
+
+
+
+
+
+Supertrend Multi-Entry Laddering Expert Advisor
+Product Requirements Document (PRD)
+
+Version:
+1.0
+Date:
+June 11, 2026
+Author:
+Meet Shah
+Platform:
+MetaTrader 5 (MQL5)
+Target Instruments:
+Gold (XAUUSD), Silver (XAGUSD), Forex, Any Symbol
+Status:
+Draft — For Code Generation via Antigravity / Gemini
+
+
+CONFIDENTIAL — For Internal Use Only
+
+Table of Contents
+
+1.  Executive Summary
+2.  Supertrend Indicator Logic
+   2.1  Supertrend Calculation
+   2.2  Visual Rendering on Chart
+3.  Core Trading Strategy
+   3.1  Initial Entry Logic (Trend Flip)
+   3.2  Multi-Entry Laddering Logic (Key Feature)
+   3.3  Position Close Logic
+   3.4  Key Logic Rules
+4.  Input Parameters
+   4.1  Identity & Risk Management
+   4.2  Supertrend Configuration
+   4.3  Multi-Entry Laddering
+   4.4  Profit & Exit
+   4.5  Entry Filters
+   4.6  Trend & Signal Filters
+   4.7  Dashboard & UI
+5.  Trending & Advanced Features
+6.  Architecture & Code Structure
+7.  Dashboard UI Mockup
+8.  Testing Sequence
+9.  Default Scenario — Gold (XAUUSD)
+10.  Coding Instructions for Code Generator
+11.  Appendix
+12.  Ready-to-Use Prompt for Antigravity / Gemini
+
+1. Executive Summary
+This document defines the complete product requirements for a Supertrend Multi-Entry Laddering Expert Advisor (EA) built for MetaTrader 5 using MQL5. The EA implements a trend-following strategy powered by the Supertrend indicator with a unique multi-entry laddering mechanism.
+Core Concept: The Supertrend indicator identifies bullish and bearish trends using ATR-based dynamic support/resistance bands. When the Supertrend confirms a new trend (flips direction), the EA opens an initial position in the trend direction. As the trend continues, price often pulls back to retest the Supertrend line — each time price touches the Supertrend line and bounces back in the trend direction, the EA opens an additional position (ladder entry). This creates a progressively cost-averaged basket of positions riding the trend.
+All positions are managed as a single basket and are closed either on a confirmed Supertrend trend change (flip) or when a parameterised take-profit target is reached — whichever comes first. On trend change, the EA can automatically reverse and open a new position in the new trend direction.
+The EA renders the Supertrend line directly on the chart (green for bullish, red for bearish) and includes a comprehensive on-chart dashboard displaying the current trend, Supertrend value, next calculated retest entry level, ladder count, basket P&L, ATR value, and more.
+This EA is designed to work on any symbol (Gold, Silver, Forex, Indices, Crypto) and any timeframe. All parameters are fully configurable and optimisation-ready in the MT5 Strategy Tester. The parameter architecture and dashboard design draw inspiration from the proven grid-scalper-v3 EA.
+Project Goals
+Automate trend-following trading using the Supertrend indicator with multi-entry laddering
+Maximise trend capture by adding positions on each retest/bounce off the Supertrend line
+Minimise risk through confirmed trend flip exits and configurable stop-loss modes
+Render the Supertrend line on chart and provide a real-time trading dashboard
+Support variable timeframes and multi-timeframe confirmation
+Include modern features: ADX filter, volume confirmation, dynamic ATR stop-loss, candle pattern confirmation
+Ensure all parameters are optimisation-ready in MT5 Strategy Tester
+
+2. Supertrend Indicator Logic
+The Supertrend indicator is an ATR-based trend-following overlay that plots a single line on the chart — above price during bearish trends (resistance) and below price during bullish trends (support). It is one of the most reliable trend indicators due to its volatility-adaptive nature.
+2.1 Supertrend Calculation
+The Supertrend is calculated using two bands derived from the Average True Range (ATR):
+ATR = Average True Range over ST_Period candles (default: 10)
+Median Price = (High + Low) / 2
+Upper Band = Median Price + (ST_Multiplier × ATR)   — default multiplier: 3.0
+Lower Band = Median Price − (ST_Multiplier × ATR)
+
+Trend Determination Logic:
+If previous Supertrend = Upper Band (bearish) AND current Close > current Upper Band → Trend flips to BULLISH, Supertrend = Lower Band
+If previous Supertrend = Lower Band (bullish) AND current Close < current Lower Band → Trend flips to BEARISH, Supertrend = Upper Band
+Band Clamping: Lower Band = max(current Lower Band, previous Lower Band) when bullish; Upper Band = min(current Upper Band, previous Upper Band) when bearish
+This clamping ensures the Supertrend line only moves in the trend direction — it never moves against the trend until a flip occurs
+
+Pseudo-Code:
+// Calculate ATR
+atr = iATR(symbol, timeframe, ST_Period);
+
+// Calculate bands
+median = (high + low) / 2.0;
+upperBand = median + (ST_Multiplier * atr);
+lowerBand = median - (ST_Multiplier * atr);
+
+// Band clamping
+if (lowerBand > prevLowerBand || prevClose < prevLowerBand)
+    finalLower = lowerBand;
+else
+    finalLower = prevLowerBand;
+
+if (upperBand < prevUpperBand || prevClose > prevUpperBand)
+    finalUpper = upperBand;
+else
+    finalUpper = prevUpperBand;
+
+// Trend flip logic
+if (prevSupertrend == prevUpperBand && close > finalUpper)
+    supertrend = finalLower;  // BULLISH
+else if (prevSupertrend == prevLowerBand && close < finalLower)
+    supertrend = finalUpper;  // BEARISH
+else if (prevSupertrend == prevUpperBand)
+    supertrend = finalUpper;  // Stay BEARISH
+else
+    supertrend = finalLower;  // Stay BULLISH
+
+2.2 Visual Rendering on Chart
+The EA must draw the Supertrend line directly on the price chart using chart objects (OBJ_TREND segments) or a custom indicator buffer approach
+Bullish segments: drawn in configurable color (default: Lime Green / clrLime)
+Bearish segments: drawn in configurable color (default: Red / clrRed)
+Line thickness is configurable (default: 2 pixels)
+The line updates in real-time as new candles form
+On trend flip, the color changes immediately on the flip candle
+Historical Supertrend line should be rendered for at least the visible chart history (configurable bar count)
+All chart objects must be properly cleaned up in OnDeinit() to avoid chart clutter
+
+3. Core Trading Strategy
+The EA operates on a trend-following principle enhanced by multi-entry laddering. Instead of placing a single trade per trend, the EA builds a basket of positions by adding entries each time price retests the Supertrend support/resistance line and confirms continuation.
+3.1 Initial Entry Logic (Trend Flip)
+The first position in each trend cycle is triggered by a confirmed Supertrend direction change (flip):
+Condition
+Action
+Details
+Supertrend flips Bearish → Bullish
+Open 1st BUY position
+Entry #1 of buy ladder
+Supertrend flips Bullish → Bearish
+Open 1st SELL position
+Entry #1 of sell ladder
+
+Entry Confirmation Modes:
+On Candle Close (default): Wait for the flip candle to close before entering. This avoids false flips caused by intra-candle wicks that later reverse.
+Immediate: Enter as soon as the Supertrend value changes direction on the current tick. Faster entry but higher risk of false signals.
+Pre-conditions: Spread must be below MaxSpreadPoints, current time must be within the time filter window (if enabled), and no cooldown timer active.
+3.2 Multi-Entry Laddering Logic (Key Feature)
+This is the core differentiating feature of this EA. After the initial entry on a trend flip, the EA continuously monitors for price retests of the Supertrend line. Each valid retest that results in a bounce confirmation triggers an additional ladder entry in the same direction.
+A RETEST is defined as follows:
+Bullish Retest (during uptrend):
+The candle's Low touches or comes within RetestTolerance_Points of the current Supertrend value (which acts as dynamic support)
+The candle closes ABOVE the Supertrend line (confirming the bounce)
+Alternatively (if BounceConfirmation = 'Wick Touch + Next Candle'): the wick touches the ST line, and the NEXT candle closes above the ST line
+This validates that price respected the Supertrend as support and the trend continues
+Bearish Retest (during downtrend):
+The candle's High touches or comes within RetestTolerance_Points of the current Supertrend value (which acts as dynamic resistance)
+The candle closes BELOW the Supertrend line (confirming the bounce)
+Alternatively: the wick touches the ST line, and the NEXT candle closes below the ST line
+This validates that price respected the Supertrend as resistance and the downtrend continues
+
+Example: Multi-Entry Laddering in a Bullish Trend (Gold H1)
+Entry #
+Trigger
+Supertrend Value
+Entry Price
+Lot Size
+1 (Initial)
+Trend Flip: Bearish → Bullish
+2350.00
+2352.50
+0.05
+2 (Ladder)
+Retest #1: Low = 2355.80 ≈ ST 2355.00
+2355.00
+2358.00
+0.08
+3 (Ladder)
+Retest #2: Low = 2361.50 ≈ ST 2362.00
+2362.00
+2365.00
+0.10
+4 (Ladder)
+Retest #3: Low = 2369.80 ≈ ST 2370.00
+2370.00
+2373.00
+0.15
+5 (Ladder)
+Retest #4: Low = 2378.20 ≈ ST 2378.00
+2378.00
+2381.00
+0.20
+— MAX —
+MaxLadderEntries (5) reached
+—
+No more entries
+—
+
+Note: Each ladder entry enters at a progressively higher price in a bullish trend, but each entry is near the dynamic support (Supertrend line), giving each position an excellent risk/reward entry point. The Supertrend line rises with each candle, so retest entries are at higher absolute prices but always near the moving support.
+
+Lot Sizing Modes for Ladder Entries:
+Fixed Lot: Every ladder entry uses the same lot size (e.g., 0.05 for all entries)
+Lot Sequence: Use a comma-separated string (e.g., '0.05,0.08,0.10,0.15,0.20'). Entry N uses the Nth lot. If more entries than lots defined, the last lot is repeated.
+Martingale Multiplier: Each subsequent lot = previous lot × MartingaleMultiplier (e.g., 0.05 → 0.075 → 0.1125 with 1.5× multiplier)
+Auto Risk %: Each entry's lot is calculated as RiskPercent% of current account balance, factoring in the ATR-based stop distance
+
+Safety Controls:
+MaxLadderEntries (default: 5): Hard cap on the number of positions per trend cycle including the initial entry
+MinBarsBetweenEntries (default: 3): At least N candles must pass between consecutive ladder entries to avoid clustering
+MinDistanceBetweenEntries (default: 100 points): Minimum price distance between the last entry and the next entry
+RetestTolerance_Points (default: 50): How close price must come to the Supertrend line to qualify as a retest
+No duplicate entries on the same candle — even if conditions are met multiple times in one bar
+3.3 Position Close Logic
+Positions can be closed through multiple mechanisms, configured via the TakeProfitLogic parameter:
+Close Trigger
+Behaviour
+Priority
+Confirmed Trend Change (Flip)
+Close ALL positions of previous trend direction immediately
+PRIMARY — Always active
+Fixed TP Points (per-trade)
+Each position has individual TP; closed independently
+Optional — if enabled
+Basket TP (USD or %)
+Close ALL positions when basket P&L ≥ target
+Optional — if enabled
+Trailing Stop
+Dynamic trailing SL on basket or individual positions
+Optional — if enabled
+Trend Change + TP (combined)
+Close on whichever comes first: trend flip or TP target
+Combined mode
+
+Auto-Reverse on Trend Flip:
+When AutoReverseOnFlip is enabled (default: true), the EA performs a two-step action on every trend flip:
+Step 1: Close all positions of the previous trend direction
+Step 2: Immediately open the 1st position in the new trend direction (this becomes Entry #1 of the new ladder)
+This ensures the EA is always positioned with the current trend and never misses a trend start
+If AutoReverseOnFlip is disabled, the EA only closes existing positions on flip and waits for the next flip to enter
+3.4 Key Logic Rules
+Each ladder entry requires a genuine retest — price must touch (or come within tolerance of) the Supertrend line and then bounce in the trend direction
+No duplicate entries on the same candle — even if retest conditions are met, only one entry per bar
+The Supertrend value updates every candle — always use the CURRENT Supertrend value for retest detection, not a stale value
+Only one trade direction is active at a time (trend-following, not hedging) — on trend flip, close all old direction before opening new
+On trend flip: Close All → Cooldown (if configured) → Open new direction (if AutoReverse enabled)
+If price gaps through the Supertrend line without actually touching it on any candle, that does NOT count as a valid retest
+The ladder entry count resets to zero on every trend flip — each new trend starts fresh
+The initial entry on a trend flip counts as Entry #1 toward the MaxLadderEntries limit
+If the Supertrend line is flat (not moving much), multiple candles touching it at the same level should still be treated as separate retests, subject to MinBarsBetweenEntries
+
+4. Input Parameters
+All parameters use the MQL5 'input' keyword and are grouped with section comments for MT5 Strategy Tester visibility. Each parameter supports Value / Start / Step / Stop for optimisation. Parameters are kept minimal — only what is essential for this strategy.
+4.1  [1] Identity & Risk Management
+Parameter
+Type
+Default
+Description
+StrategyName
+string
+"ST-Ladder"
+Comment tag attached to all trades
+UniqueMagicNumber
+int
+456789
+Unique ID to identify EA trades
+LicenceKey
+string
+""
+Licence key for activation
+EnableLicence
+bool
+false
+Enable/disable licence validation
+MaxDrawdownUSD
+double
+5000
+Max floating drawdown ($) before protection triggers
+CloseAllOnMaxDD
+bool
+false
+Close all positions if max DD reached
+MaxSpreadPoints
+int
+50
+Max allowed spread to open new positions
+
+4.2  [2] Supertrend Configuration
+Parameter
+Type
+Default
+Description
+ST_Period
+int
+10
+ATR period for Supertrend calculation
+ST_Multiplier
+double
+3.0
+ATR multiplier for band width
+ST_Timeframe
+enum
+PERIOD_CURRENT
+Timeframe for Supertrend (supports any TF)
+EnableMultiTF
+bool
+false
+Use higher TF Supertrend for trend confirmation
+HTF_Timeframe
+enum
+PERIOD_H4
+Higher timeframe for multi-TF confirmation
+EntryConfirmation
+enum
+On Candle Close
+On Candle Close / Immediate
+DrawSupertrendOnChart
+bool
+true
+Render Supertrend line on chart
+BullishLineColor
+color
+clrLime
+Color for bullish Supertrend segments
+BearishLineColor
+color
+clrRed
+Color for bearish Supertrend segments
+LineThickness
+int
+2
+Supertrend line thickness in pixels
+
+4.3  [3] Multi-Entry Laddering
+Parameter
+Type
+Default
+Description
+EnableLaddering
+bool
+true
+Enable multi-entry laddering on retests
+MaxLadderEntries
+int
+5
+Max positions per trend cycle (incl. initial)
+RetestTolerance_Points
+int
+50
+How close price must come to ST line for retest
+BounceConfirmation
+enum
+Candle Close
+Candle Close / Wick Touch + Next Candle
+MinBarsBetweenEntries
+int
+3
+Min candles between consecutive ladder entries
+MinDistanceBetweenEntries
+int
+100
+Min points between consecutive entries
+LadderLotMode
+enum
+Fixed Lot
+Fixed / Lot Sequence / Martingale / Auto Risk %
+FixedLotSize
+double
+0.05
+Lot size for all entries (if Fixed mode)
+LotSequence
+string
+"0.05,0.08,0.10,0.15,0.20"
+Comma-separated lots per level
+MartingaleMultiplier
+double
+1.5
+Lot multiplier for each level (if Martingale)
+AutoRiskPercent
+double
+1.0
+Risk % of balance per entry (if Auto Risk)
+
+4.4  [4] Profit & Exit
+Parameter
+Type
+Default
+Description
+TakeProfitLogic
+enum
+On Trend Change
+On Trend Change / Fixed TP / Basket TP / Trailing / Combined
+FixedTP_Points
+int
+0
+Per-trade TP in points (0 = disabled)
+BasketTP_USD
+double
+0
+Close all when basket profit hits this $ (0 = disabled)
+BasketTP_Percent
+double
+0
+Close all when basket profit hits this % of balance
+EnableTrailingStop
+bool
+false
+Enable trailing stop on basket
+TrailStartPoints
+int
+500
+Points of profit before trailing activates
+TrailStepPoints
+int
+100
+Trailing step in points
+EnableBreakeven
+bool
+false
+Move SL to breakeven after profit threshold
+BreakevenTriggerPoints
+int
+300
+Points of profit to trigger breakeven
+BreakevenOffsetPoints
+int
+10
+Offset above breakeven in points
+StopLossMode
+enum
+None
+None / Fixed SL / Below Supertrend / ATR-Based
+FixedSL_Points
+int
+0
+Fixed SL in points (if Fixed SL mode)
+ATR_SL_Multiplier
+double
+1.5
+SL = ATR × multiplier (if ATR-Based mode)
+
+4.5  [5] Entry Filters
+Parameter
+Type
+Default
+Description
+AutoReverseOnFlip
+bool
+true
+On trend change, auto-open in new direction
+CooldownAfterFlipBars
+int
+0
+Bars to wait after trend flip before entering
+EnableTimeFilter
+bool
+false
+Restrict trading to specific hours
+StartTimeServer
+string
+"08:00"
+Server time to start trading
+StopTimeServer
+string
+"20:00"
+Server time to stop trading
+EnableSessionFilter
+bool
+false
+Auto-detect London/NY/Asian sessions
+PreferredSession
+enum
+All Sessions
+All / London / New York / Asian / Overlap
+CloseBeforeWeekend
+bool
+false
+Force close all before weekend
+FridayCloseTime
+string
+"20:00"
+Time to close all on Friday
+
+4.6  [6] Trend & Signal Filters
+Parameter
+Type
+Default
+Description
+EnableMA_TrendFilter
+bool
+false
+Additional MA filter for trend confirmation
+MA_Period
+int
+200
+Moving Average period
+EnableADX_Filter
+bool
+false
+Only trade when ADX > threshold
+ADX_Period
+int
+14
+ADX indicator period
+ADX_Threshold
+double
+25.0
+Min ADX value to allow trading
+EnableVolumeFilter
+bool
+false
+Confirm entries with volume spike
+VolumeMultiplier
+double
+1.5
+Entry vol must be > avg vol × this
+
+4.7  [7] Dashboard & UI
+Parameter
+Type
+Default
+Description
+EnableDashboard
+bool
+true
+Show on-chart dashboard
+DashboardCorner
+enum
+Left Upper
+Corner position of dashboard
+ThemeColor
+color
+clrDodgerBlue
+Dashboard accent colour
+AutoDetectTheme
+bool
+true
+Auto-detect chart light/dark theme
+ShowCurrentTrend
+bool
+true
+Display BULLISH/BEARISH with arrow
+ShowSupertrendValue
+bool
+true
+Display current Supertrend line value
+ShowNextEntryCalc
+bool
+true
+Show calculated next retest entry level
+ShowLadderCount
+bool
+true
+Show "3 / 5 entries filled"
+ShowBasketPnL
+bool
+true
+Display basket P&L on dashboard
+ShowATRValue
+bool
+true
+Display current ATR value
+ShowSpread
+bool
+true
+Display current spread in points
+
+5. Trending & Advanced Features
+Beyond the core Supertrend laddering logic, the following modern features should be integrated to make this EA competitive with 2026 market standards:
+5.1  Multi-Timeframe Supertrend Confirmation
+Calculate the Supertrend on a higher timeframe (e.g., H4 for H1 entries, D1 for H4 entries).
+Only allow entries when BOTH the execution timeframe AND the higher timeframe Supertrend agree on direction.
+This filters out counter-trend trades during minor pullbacks on the lower timeframe.
+Example: H1 Supertrend flips bullish, but H4 Supertrend is still bearish → skip the buy entry.
+When both align → high-confidence trade with the macro trend.
+5.2  ADX Trend Strength Filter
+Use the Average Directional Index (ADX) to measure trend strength before entering.
+Only open positions when ADX > ADX_Threshold (default: 25), confirming a trending market.
+When ADX < threshold, the market is choppy/ranging — Supertrend generates whipsaws.
+This is one of the most effective filters to reduce false signals in sideways markets.
+ADX period is configurable (default: 14).
+5.3  Volume Spike Confirmation
+Require that the entry candle's volume exceeds the average volume × VolumeMultiplier.
+Higher volume on a trend flip or retest bounce = stronger institutional conviction.
+Average volume is calculated over a lookback period (e.g., 20 bars).
+Particularly useful for Gold and Silver where institutional volume drives major moves.
+5.4  Dynamic ATR-Based Stop Loss
+When StopLossMode = 'ATR-Based', the SL is calculated as: EntryPrice ± (ATR × ATR_SL_Multiplier).
+The SL adapts to current volatility — wider SL in volatile markets, tighter in calm markets.
+For buy trades: SL = Entry - (ATR × multiplier). For sell trades: SL = Entry + (ATR × multiplier).
+This prevents being stopped out by normal volatility while still protecting against large adverse moves.
+Alternatively, the 'Below/Above Supertrend' SL mode places SL just below/above the current Supertrend value.
+5.5  Supertrend Squeeze Detection
+Monitor the distance between the Upper and Lower Supertrend bands.
+When bands narrow significantly (squeeze), it indicates low volatility and a potential breakout.
+On squeeze detection: optionally widen RetestTolerance or increase lot size for the next entry, anticipating a strong move.
+Alert the user via dashboard when a squeeze is detected — 'SQUEEZE DETECTED — Breakout Imminent'.
+After the breakout (band expansion), the EA can revert to normal parameters.
+5.6  Partial Basket Close (Smart Exit)
+Close a configurable percentage of the basket (e.g., 50%) at an intermediate profit target.
+Trail the remaining positions with a tighter trailing stop for maximum trend capture.
+Example: 5 buy positions open. At $200 basket profit → close 3 positions, trail remaining 2.
+This locks in partial gains while allowing the remainder to ride the trend extension.
+Configurable via PartialClosePercent and PartialCloseTriggerUSD parameters.
+5.7  Equity Curve Trading (Drawdown Pause)
+Track the EA's recent performance by counting consecutive losing trend cycles.
+If the EA has N consecutive losing cycles (trend flip closes at a loss), pause trading for a cooldown period.
+This prevents the EA from continuing to trade during unfavourable market conditions (e.g., choppy/ranging markets).
+Resume trading automatically after the cooldown period or after a configurable number of bars.
+Dashboard shows: 'PAUSED — 3 consecutive losses — Resuming in 24 bars'.
+5.8  Push Notifications & Alerts
+Send MT5 built-in push notifications to the mobile app on key events.
+Events: Trend Flip detected, New Ladder Entry opened, Basket Closed (with total P&L), Max Drawdown hit, Licence expiry warning.
+Support for popup alerts, email alerts, and push notifications — configurable individually.
+No external DLLs required — uses MT5's built-in SendNotification(), Alert(), and SendMail() functions.
+5.9  Auto Volatility Regime Detection
+Continuously monitor ATR to detect shifts between high-volatility and low-volatility regimes.
+In high-volatility regimes: automatically increase ST_Multiplier and RetestTolerance to avoid premature entries and whipsaws.
+In low-volatility regimes: tighten ST_Multiplier for more responsive signals and tighter laddering.
+Regime detection uses a ratio of short-term ATR vs. long-term ATR (e.g., ATR(10) / ATR(50)).
+This makes the EA self-adaptive without manual parameter tuning.
+5.10  Candle Pattern Confirmation at Retest
+Optionally require a bullish/bearish reversal candle pattern at the retest point for higher-probability entries.
+Supported patterns: Pin Bar (long wick rejecting the ST line), Engulfing Candle, Hammer/Shooting Star.
+For bullish retest: require a bullish pin bar or engulfing candle at the Supertrend support line.
+For bearish retest: require a bearish pin bar or engulfing candle at the Supertrend resistance line.
+When enabled, ladder entries that don't have pattern confirmation are skipped — reducing entries but improving win rate.
+
+6. Architecture & Code Structure
+6.1  File Structure
+Supertrend_Ladder_EA.mq5              — Main EA file
+├── OnInit()                            — Init ATR handle, validate licence, create dashboard
+├── OnDeinit()                          — Clean up chart objects, release indicator handles
+├── OnTick()                            — Main logic loop
+│   ├── CheckPreConditions()            — Spread, time, drawdown, licence, session
+│   ├── CalculateSupertrend()           — Compute current ST value & trend direction
+│   ├── DrawSupertrendLine()            — Update chart line rendering (color, position)
+│   ├── DetectTrendFlip()               — Compare current vs previous trend
+│   ├── HandleTrendFlip()               — Close old direction, open new if AutoReverse
+│   ├── CheckRetestAndLadder()          — Detect retest, confirm bounce, open ladder entry
+│   ├── ManageExistingPositions()       — Check TP, SL, trailing, breakeven
+│   └── UpdateDashboard()              — Refresh all dashboard elements
+├── OnChartEvent()                      — Dashboard interaction events
+└── Helper Functions
+    ├── OpenPosition()                  — Execute trade with retry logic
+    ├── CloseAllByDirection()           — Close all positions of one direction
+    ├── CalculateBasketPnL()            — Sum P&L of all basket positions
+    ├── GetLotForLevel()                — Get lot for current ladder level
+    ├── ParseLotSequence()              — Parse comma-separated lot string
+    ├── IsValidRetest()                 — Check if price retested ST line
+    ├── IsBounceConfirmed()             — Confirm candle bounced off ST line
+    ├── CalculateDynamicSL()            — ATR-based stop loss calculation
+    ├── DetectCandlePattern()           — Pin bar / engulfing detection
+    ├── SendAlert()                     — Push/email/popup notifications
+    └── LogMessage()                    — Structured logging
+
+6.2  State Management
+enum TREND_DIRECTION { TREND_BULLISH, TREND_BEARISH, TREND_NONE } — tracks current and previous trend
+TREND_DIRECTION currentTrend — current Supertrend direction
+TREND_DIRECTION previousTrend — previous bar's Supertrend direction (for flip detection)
+double currentSupertrendValue — the current Supertrend line price value
+int ladderEntryCount — number of entries in current trend cycle (resets on flip)
+bool ladderLevelFilled[] — array of size MaxLadderEntries tracking filled levels
+datetime lastEntryTime — timestamp of the last ladder entry (for MinBars check)
+datetime lastFlipTime — timestamp of the last trend flip (for cooldown)
+double lastEntryPrice — price of the last ladder entry (for MinDistance check)
+int consecutiveLosses — count of consecutive losing trend cycles (for equity curve trading)
+On trend flip → reset ladderEntryCount, ladderLevelFilled[], lastEntryPrice, lastEntryTime
+
+6.3  Retest Detection Pseudo-Code
+// Bullish retest detection (called on each new bar)
+bool IsValidBullishRetest() {
+    double stValue = currentSupertrendValue;
+    double tolerance = RetestTolerance_Points * _Point;
+    double candleLow = iLow(_Symbol, _Period, 1);
+    double candleClose = iClose(_Symbol, _Period, 1);
+
+    // Check: did the candle's low touch the ST line?
+    if (candleLow <= stValue + tolerance &&
+        candleLow >= stValue - tolerance) {
+        // Check: did the candle close above ST (bounce)?
+        if (candleClose > stValue) {
+            // Safety checks
+            if (BarsSinceLastEntry() >= MinBarsBetweenEntries &&
+                MathAbs(SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                        - lastEntryPrice)
+                >= MinDistanceBetweenEntries * _Point) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+6.4  Trend Flip Detection Pseudo-Code
+// Called once per new bar after Supertrend recalculation
+void DetectTrendFlip() {
+    previousTrend = currentTrend;
+
+    if (supertrend == lowerBand)
+        currentTrend = TREND_BULLISH;
+    else
+        currentTrend = TREND_BEARISH;
+
+    if (previousTrend != TREND_NONE &&
+        previousTrend != currentTrend) {
+        // === TREND FLIP DETECTED ===
+        LogMessage("Trend flipped: " + EnumToString(previousTrend)
+                   + " -> " + EnumToString(currentTrend));
+
+        // Step 1: Close all positions of previous trend
+        double pnl = CloseAllByDirection(previousTrend);
+        SendAlert("Trend Flip! Closed basket P&L: $" + pnl);
+
+        // Step 2: Update consecutive loss tracker
+        if (pnl < 0) consecutiveLosses++;
+        else consecutiveLosses = 0;
+
+        // Step 3: Reset ladder state
+        ResetLadderState();
+
+        // Step 4: Auto-reverse (if enabled & not paused)
+        if (AutoReverseOnFlip && !IsPaused()) {
+            OpenPosition(currentTrend, GetLotForLevel(0));
+            ladderEntryCount = 1;
+        }
+    }
+}
+
+7. Dashboard UI Mockup
+The following text-based mockup represents the on-chart dashboard layout. The dashboard must update in real-time on every tick:", style='Normal
+╔═════════════════════════════════════════════╗
+║   SUPERTREND LADDER EA  v1.0                ║
+╠═════════════════════════════════════════════╣
+║  Trend:       ▲ BULLISH                     ║
+║  ST Value:    2,385.50  (dynamic support)   ║
+║  Price:       2,392.80                      ║
+║  Distance:    73 pts to ST line              ║
+║  ATR (10):    18.45                         ║
+║  Spread:      22 pts                        ║
+║  Session:     London                        ║
+╠═════════════════════════════════════════════╣
+║  LADDER STATUS                              ║
+║  Entries:     3 / 5                         ║
+║  Next Entry:  ≈ 2,385.50 (retest ST line)   ║
+║  Last Entry:  2,381.00  (12 bars ago)       ║
+║  Lot Mode:    Fixed (0.05 per entry)        ║
+╠═════════════════════════════════════════════╣
+║  BASKET P&L                                 ║
+║  Open P&L:    +$285.50                      ║
+║  Positions:   3 BUY                         ║
+║  Avg Entry:   2,370.17                      ║
+║  TP Target:   On Trend Change               ║
+╠═════════════════════════════════════════════╣
+║  Equity: $10,285    DD: $215                ║
+║  Last Flip:  4h 22m ago                     ║
+║  Losses:     0 consecutive                  ║
+║  Licence:    ACTIVE                         ║
+╚═════════════════════════════════════════════╝
+
+Dashboard uses OBJ_RECTANGLE_LABEL for background panels and OBJ_LABEL for text elements.
+All objects prefixed with EA name to avoid conflicts and properly cleaned in OnDeinit().
+ShowNextEntryCalc displays the current Supertrend value as the 'next retest target' — this tells the trader where price needs to pull back to for the next ladder entry.
+Trend direction is color-coded: green text + up arrow for bullish, red text + down arrow for bearish.
+Auto-detect light/dark chart theme and adjust background/text colors accordingly.
+
+8. Testing Sequence
+The following test phases MUST be completed and verified before the final build is declared production-ready:
+Phase 1: Unit Tests
+✅  Supertrend calculation matches reference values against known data sets
+✅  ATR indicator handle initialises correctly and returns valid values
+✅  Retest detection accurately identifies price touches within tolerance
+✅  Lot sequence parsing handles variable-length comma-separated strings
+✅  Magic number filtering correctly isolates EA trades from manual trades
+✅  Licence validation blocks trading when key is invalid or expired
+Phase 2: Strategy Logic Tests (Visual Mode)
+✅  Initial BUY entry opens on confirmed bullish Supertrend flip (candle close)
+✅  Initial SELL entry opens on confirmed bearish Supertrend flip (candle close)
+✅  Ladder entries open correctly on valid retests of the Supertrend line
+✅  No duplicate entries occur on the same candle
+✅  Trend change (flip) closes ALL positions of previous direction immediately
+✅  AutoReverse opens new position in new trend direction after closing old
+✅  Ladder entry count resets to zero on every trend flip
+✅  MinBarsBetweenEntries spacing is strictly respected
+✅  MinDistanceBetweenEntries spacing is strictly respected
+✅  MaxLadderEntries limit stops new entries when reached
+✅  Multiple lot sizing modes work correctly: Fixed, Sequence, Martingale, Auto Risk
+Phase 3: Risk & Edge Cases
+✅  Max drawdown protection closes all positions when triggered
+✅  Spread filter blocks entries during abnormally high spread
+✅  Time filter correctly restricts trading to defined window
+✅  All StopLoss modes work: None, Fixed, Below/Above Supertrend, ATR-Based
+✅  Trailing stop activates at correct threshold and trails properly
+✅  Breakeven triggers correctly and moves SL to breakeven + offset
+✅  Weekend close feature closes all positions before configured Friday time
+✅  Cooldown timer after flip prevents premature re-entry
+Phase 4: Dashboard & UI
+✅  Dashboard renders correctly in all 4 chart corners
+✅  All dashboard fields update in real-time (trend, ST value, P&L, ladder count)
+✅  Supertrend line draws correctly on chart with proper color transitions
+✅  Next entry calculation (ShowNextEntryCalc) displays current ST value accurately
+✅  Light/dark theme auto-detection adjusts dashboard colours properly
+✅  Chart objects are properly cleaned up on EA removal (no leftover objects)
+Phase 5: Optimisation Compatibility
+✅  All input parameters appear in Strategy Tester with Start / Step / Stop columns
+✅  EA runs without errors across multi-pass genetic optimisation
+✅  No memory leaks detected during extended backtests (1+ year data)
+✅  EA compiles with zero warnings and zero errors in MetaEditor
+✅  Supertrend line rendering does not cause performance issues in backtesting
+
+9. Default Scenario — Gold (XAUUSD) H1
+The following default configuration is optimised for Gold trading on H1 timeframe:
+Setting
+Value
+Symbol
+XAUUSD
+Timeframe
+H1
+Supertrend Period
+10
+Supertrend Multiplier
+3.0
+Max Ladder Entries
+5
+Lot Mode
+Fixed — 0.05 per entry
+Retest Tolerance
+50 points
+Min Bars Between Entries
+3
+Take Profit Logic
+On Trend Change
+Stop Loss Mode
+Below/Above Supertrend
+Auto Reverse on Flip
+Enabled
+MA Trend Filter
+Enabled — 200 SMA
+Max Drawdown
+$5,000
+Dashboard
+Enabled — Left Upper Corner
+Supertrend Line
+Green (bullish) / Red (bearish), thickness 2
+
+10. Coding Instructions for Code Generator
+The following rules MUST be followed when generating the MQL5 code:
+Write clean, well-commented MQL5 code with proper error handling on every OrderSend() call. Log all errors to the Experts tab.
+All input parameters must use the 'input' keyword and be grouped with //--- === [Section] === comments for MT5 Strategy Tester grouping.
+Use iATR() handle created in OnInit() — never recreate indicator handles on every tick. Store as a global handle variable.
+Use the CTrade class from <Trade/Trade.mqh> for all order execution with configurable slippage and retry logic.
+Supertrend calculation must be in a dedicated function, called only ONCE per new bar (use new-bar detection via time comparison or iTime()).
+Dashboard must use OBJ_RECTANGLE_LABEL and OBJ_LABEL chart objects. All object names prefixed with EA identifier. Clean up in OnDeinit().
+No DLL imports — pure MQL5 only. No external dependencies whatsoever.
+Compile with zero warnings and zero errors in MetaEditor. Test on both 32-bit and 64-bit builds.
+Include a header comment block with: EA name ('Supertrend Ladder EA'), version (1.0), author (Meet Shah), description, and changelog.
+Follow the complete testing sequence in Section 8 before declaring the build final.
+Use enums for all multi-option parameters (trade direction, entry mode, lot mode, TP logic, SL mode, bounce confirmation, session).
+Implement retry logic with configurable delay (default: 3 retries, 500ms delay) for order execution in case of requote or timeout.
+Supertrend line rendering must handle chart scrolling and zooming gracefully — use a configurable number of historical bars to render.
+Use new-bar detection (compare iTime of bar 0 vs stored lastBarTime) to avoid recalculating Supertrend and checking retests on every tick.
+
+11. Appendix
+11.1  Reference: grid-scalper-v3 Parameter Mapping
+The parameter architecture of this EA is adapted from the grid-scalper-v3 EA:
+grid-scalper-v3 Group
+Supertrend Ladder EA Equivalent
+Adaptation Notes
+[1] Identity & Risk
+[1] Identity & Risk
+Retained: strategy name, magic number, drawdown, close-all
+[2] Grid Execution
+[2] ST Config + [3] Laddering
+Replaced: price grid → Supertrend + retest laddering
+[3] Profit & Exit
+[4] Profit & Exit
+Enhanced: added trend-change exit as primary close
+[4] Entry Filters
+[5] Entry Filters
+Retained: cooldown, time. Added: session, auto-reverse
+[5] Trend & Signal
+[6] Trend & Signal
+Enhanced: ADX, volume, candle pattern filters
+[6] Range Trading
+Removed
+Not applicable for trend-following strategy
+[7] Dashboard & UI
+[7] Dashboard & UI
+Enhanced: ST value, trend display, next entry calc, ladder status
+
+11.2  Version History
+Version
+Date
+Author
+Changes
+1.0
+June 11, 2026
+Meet Shah
+Initial PRD — Supertrend Multi-Entry Laddering EA
+
+12. Ready-to-Use Prompt for Antigravity / Gemini
+Copy the entire text block below and supply it directly to Antigravity / Gemini for MQL5 code generation:
+
+═══  PROMPT START  ═══
+You are an expert MQL5 developer specializing in MetaTrader 5 Expert Advisors. Build a complete, production-ready Supertrend Multi-Entry Laddering Expert Advisor (.mq5 file) based on the following specification. The code must compile with zero errors and zero warnings in MetaEditor.
+=== STRATEGY OVERVIEW ===
+Build a trend-following EA powered by the Supertrend indicator with multi-entry laddering. The Supertrend is calculated using ATR: UpperBand = (H+L)/2 + Multiplier*ATR, LowerBand = (H+L)/2 - Multiplier*ATR. Bullish when close > UpperBand (ST = LowerBand as support), bearish when close < LowerBand (ST = UpperBand as resistance). Include standard band clamping.
+=== ENTRY LOGIC ===
+1. INITIAL ENTRY: On confirmed Supertrend trend flip (bearish→bullish = BUY, bullish→bearish = SELL). Confirm on candle close (configurable: immediate mode also available).
+2. MULTI-ENTRY LADDERING (KEY FEATURE): After initial entry, monitor for price retesting the Supertrend line. A RETEST = price touches or comes within RetestTolerance_Points of the Supertrend value, then candle closes back in trend direction (bounce confirmed). On each valid retest+bounce, open another position in the same direction using the next lot from the sequence. Safety: MaxLadderEntries (5), MinBarsBetweenEntries (3), MinDistanceBetweenEntries (100 pts). Lot modes: Fixed, Lot Sequence ("0.05,0.08,0.10,0.15,0.20"), Martingale (1.5x), Auto Risk%.
+3. No duplicate entries on same candle. Ladder count resets on every trend flip.
+=== EXIT LOGIC ===
+PRIMARY: On confirmed Supertrend flip → close ALL positions of previous direction immediately. SECONDARY (optional): Fixed TP per trade, Basket TP in USD/%, Trailing Stop. AutoReverseOnFlip (default true): on flip, close old → open new direction immediately. StopLoss modes: None, Fixed points, Below/Above Supertrend value, ATR-based (ATR × multiplier). Breakeven: move SL to entry+offset after profit threshold.
+=== VISUAL RENDERING ===
+Draw the Supertrend line on the chart using chart objects. Green for bullish, Red for bearish. Configurable colors and thickness. Update in real-time. Clean up all objects in OnDeinit().
+=== INPUT PARAMETERS (7 GROUPS) ===
+Group with //--- === [N] Section === comments.
+[1] IDENTITY & RISK: StrategyName("ST-Ladder"), UniqueMagicNumber(456789), LicenceKey(""), EnableLicence(false), MaxDrawdownUSD(5000), CloseAllOnMaxDD(false), MaxSpreadPoints(50).
+[2] SUPERTREND CONFIG: ST_Period(10), ST_Multiplier(3.0), ST_Timeframe(PERIOD_CURRENT), EnableMultiTF(false), HTF_Timeframe(PERIOD_H4), EntryConfirmation(enum: OnCandleClose/Immediate), DrawSupertrendOnChart(true), BullishLineColor(clrLime), BearishLineColor(clrRed), LineThickness(2).
+[3] MULTI-ENTRY LADDERING: EnableLaddering(true), MaxLadderEntries(5), RetestTolerance_Points(50), BounceConfirmation(enum: CandleClose/WickTouchNextCandle), MinBarsBetweenEntries(3), MinDistanceBetweenEntries(100), LadderLotMode(enum: Fixed/Sequence/Martingale/AutoRisk), FixedLotSize(0.05), LotSequence("0.05,0.08,0.10,0.15,0.20"), MartingaleMultiplier(1.5), AutoRiskPercent(1.0).
+[4] PROFIT & EXIT: TakeProfitLogic(enum: OnTrendChange/FixedTP/BasketTP/Trailing/Combined), FixedTP_Points(0), BasketTP_USD(0), BasketTP_Percent(0), EnableTrailingStop(false), TrailStartPoints(500), TrailStepPoints(100), EnableBreakeven(false), BreakevenTriggerPoints(300), BreakevenOffsetPoints(10), StopLossMode(enum: None/Fixed/BelowSupertrend/ATRBased), FixedSL_Points(0), ATR_SL_Multiplier(1.5).
+[5] ENTRY FILTERS: AutoReverseOnFlip(true), CooldownAfterFlipBars(0), EnableTimeFilter(false), StartTimeServer("08:00"), StopTimeServer("20:00"), EnableSessionFilter(false), PreferredSession(enum: All/London/NY/Asian/Overlap), CloseBeforeWeekend(false), FridayCloseTime("20:00").
+[6] TREND & SIGNAL FILTERS: EnableMA_TrendFilter(false), MA_Period(200), EnableADX_Filter(false), ADX_Period(14), ADX_Threshold(25.0), EnableVolumeFilter(false), VolumeMultiplier(1.5).
+[7] DASHBOARD & UI: EnableDashboard(true), DashboardCorner(enum: LeftUpper/RightUpper/LeftLower/RightLower), ThemeColor(clrDodgerBlue), AutoDetectTheme(true), ShowCurrentTrend(true), ShowSupertrendValue(true), ShowNextEntryCalc(true), ShowLadderCount(true), ShowBasketPnL(true), ShowATRValue(true), ShowSpread(true).
+=== DASHBOARD LAYOUT ===
+Show: EA name, current trend (BULLISH▲/BEARISH▼ colored), Supertrend value, price, distance to ST line, ATR, spread, session, ladder entries (X/Y), next retest entry level (= current ST value), last entry price & bars ago, lot mode, basket open P&L, positions count, avg entry price, TP target, equity, drawdown, last flip time, consecutive losses, licence status.
+=== ARCHITECTURE ===
+- OnInit: create iATR handle, validate licence, init dashboard
+- OnTick: new-bar detection → CalculateSupertrend() → DetectTrendFlip() → HandleFlip → CheckRetestAndLadder() → ManagePositions() → UpdateDashboard()
+- Use CTrade from Trade/Trade.mqh. Retry logic: 3 retries, 500ms delay.
+- State: currentTrend, previousTrend (enum), currentSupertrendValue, ladderEntryCount, lastEntryTime/Price, consecutiveLosses
+- Supertrend calc ONCE per new bar only, NOT every tick.
+- All chart objects prefixed, cleaned in OnDeinit.
+=== ADVANCED FEATURES ===
+Include as optional parameters: Multi-TF Supertrend confirmation, ADX trend strength filter, volume spike confirmation, dynamic ATR-based SL, Supertrend squeeze detection (narrow bands = impending breakout), partial basket close at intermediate profit, equity curve trading (pause after N consecutive loss cycles), push notifications on flip/entry/close events, candle pattern confirmation (pin bar/engulfing) at retest points.
+=== CODING RULES ===
+1. Clean MQL5, well-commented, error handling on every OrderSend
+2. All inputs use 'input' keyword, grouped with section comments
+3. iATR handle in OnInit only
+4. CTrade class for execution
+5. No DLL imports — pure MQL5
+6. Zero compile warnings/errors
+7. Header: EA name, v1.0, author Meet Shah
+8. Use enums for all multi-option params
+9. New-bar detection for performance
+10. Supertrend line rendering handles scroll/zoom
+=== TESTING ===
+Verify: ST calc accuracy, flip detection, initial entry on flip, ladder entries on retests, no duplicates, flip closes all, auto-reverse, ladder reset, MinBars/MinDistance respected, MaxLadder limit, all SL/TP modes, trailing, breakeven, dashboard rendering, chart line drawing, zero memory leaks, optimisation compatibility.
+Generate the COMPLETE .mq5 file. Do not skip any section. Do not use placeholders. Every function must be fully implemented.
+
+═══  PROMPT END  ═══
+
+
+— End of Document —

@@ -1,175 +1,165 @@
 //+------------------------------------------------------------------+
-//|  SupertrendEA.mq5 — Main Expert Advisor Orchestrator             |
-//|  SupertrendEA_MT5  v1.0.0                                        |
+//|                                                SupertrendEA.mq5 |
+//|                                                        Meet Shah |
+//|                                      https://www.metatrader5.com |
 //+------------------------------------------------------------------+
-#property copyright   "SupertrendEA_MT5 v1.0.0"
-#property link        "https://www.mql5.com"
-#property version     "1.00"
-#property strict
+#property copyright "Meet Shah"
+#property link      "https://www.metatrader5.com"
+#property version   "1.00"
+#property description "Supertrend Multi-Entry Laddering EA"
 
-//--- Include all modules
+#include "includes/Constants.mqh"
 #include "includes/Logger.mqh"
 #include "includes/SupertrendCore.mqh"
 #include "includes/RiskManager.mqh"
 #include "includes/TradeExecutor.mqh"
-#include "includes/AlertManager.mqh"
 #include "includes/Dashboard.mqh"
 
-//=== INPUT PARAMETERS ================================================
+//--- === [1] Identity & Risk ===
+input group "=== [1] Identity & Risk ==="
+input string               StrategyName         = "ST-Ladder";      // Strategy Name
+input long                 UniqueMagicNumber    = 456789;           // Unique Magic Number
+input string               LicenseKey           = "";               // Licence Key
+input bool                 EnableLicence        = false;            // Enable Licence
+input double               MaxDrawdownUSD       = 5000.0;           // Max Drawdown ($)
+input bool                 CloseAllOnMaxDD      = false;            // Close All on Max DD
+input int                  MaxSpreadPoints      = 50;               // Max Spread (Points)
 
-//--- GROUP: SUPERTREND STRATEGY
-input group              "--- Supertrend Parameters ---"
-input int                AtrPeriod        = 10;             // ATR Period
-input double             AtrMultiplier    = 3.0;            // ATR Multiplier
-input ENUM_SOURCE_TYPE   SourceType       = SOURCE_HL2;     // Price Source
-input bool               OnCandleClose    = true;           // Trade ONLY on Candle Close
+//--- === [2] Supertrend Config ===
+input group "=== [2] Supertrend Config ==="
+input int                  ST_Period            = 10;               // ST ATR Period
+input double               ST_Multiplier        = 3.0;              // ST Multiplier
+input ENUM_TIMEFRAMES      ST_Timeframe         = PERIOD_CURRENT;   // ST Timeframe
+input bool                 EnableMultiTF        = false;            // Enable Multi-TF Conf
+input ENUM_TIMEFRAMES      HTF_Timeframe        = PERIOD_H4;        // Higher Timeframe
+input ENUM_ENTRY_CONFIRMATION EntryConf         = ENTRY_CANDLE_CLOSE; // Entry Confirmation
+input bool                 DrawSupertrend       = true;             // Draw ST on Chart
+input color                BullishColor         = clrLime;          // Bullish Line Color
+input color                BearishColor         = clrRed;           // Bearish Line Color
+input int                  LineThickness        = 2;                // Line Thickness
 
-//--- GROUP: VALIDATION SETTINGS
-input group              "--- Validation & Compliance ---"
-input ENUM_TIMEFRAMES    TradingTimeframe = PERIOD_CURRENT; // Trading Timeframe (e.g. PERIOD_H2)
-input string             AllowedInstruments = "";           // Allowed symbols (comma separated, empty = all)
+//--- === [3] Multi-Entry Laddering ===
+input group "=== [3] Multi-Entry Laddering ==="
+input bool                 EnableLaddering      = true;             // Enable Laddering
+input int                  MaxLadderEntries     = 5;                // Max Ladder Entries
+input int                  RetestTolPoints      = 50;               // Retest Tolerance (Points)
+input ENUM_BOUNCE_CONFIRMATION BounceConf       = BOUNCE_CANDLE_CLOSE; // Bounce Confirmation
+input int                  MinBarsBetween       = 3;                // Min Bars Between Entries
+input int                  MinDistBetween       = 100;              // Min Dist Between Entries
+input ENUM_LADDER_LOT_MODE LadderLotMode        = LOT_FIXED;        // Ladder Lot Mode
+input double               FixedLotSize         = 0.05;             // Fixed Lot Size
+input string               LotSequence          = "0.05,0.08,0.10,0.15,0.20"; // Lot Sequence
+input double               MartingaleMult       = 1.5;              // Martingale Multiplier
+input double               AutoRiskPercent      = 1.0;              // Auto Risk (%)
 
-//--- GROUP: TREND CHANGE & OFFSETS
-input group              "--- Exit Strategy ---"
-input ENUM_EXIT_MODE     ExitMode = EXIT_ON_TREND_CHANGE;   // Exit Strategy (Trend Change vs TP/SL)
-input bool               ReverseOnTrendChange = true;       // Close old positions on trend flip
-input bool               EnterOnTrendChange   = true;       // Open new positions on trend flip
-input int                TrendStartOffsetPoints = 0;        // Offset for initial entry after trend flip
+//--- === [4] Profit & Exit ===
+input group "=== [4] Profit & Exit ==="
+input ENUM_TP_LOGIC        TPLogic              = TP_TREND_CHANGE;  // Take Profit Logic
+input int                  FixedTP_Points       = 0;                // Fixed TP (Points)
+input double               BasketTP_USD         = 0.0;              // Basket TP ($)
+input double               BasketTP_Percent     = 0.0;              // Basket TP (%)
+input bool                 EnableTrailing       = false;            // Enable Trailing Stop
+input int                  TrailStartPoints     = 500;              // Trailing Start (Points)
+input int                  TrailStepPoints      = 100;              // Trailing Step (Points)
+input bool                 EnableBreakeven      = false;            // Enable Breakeven
+input int                  BreakevenTrigger     = 300;              // Breakeven Trigger (Points)
+input int                  BreakevenOffset      = 10;               // Breakeven Offset (Points)
+input ENUM_SL_MODE         SLMode               = SL_NONE;          // Stop Loss Mode
+input int                  FixedSL_Points       = 0;                // Fixed SL (Points)
+input double               ATRSL_Multiplier     = 1.5;              // ATR SL Multiplier
 
-//--- GROUP: LADDERING & BASKET SETTINGS
-input group              "--- Laddering & Multi-Entry ---"
-input bool               AllowMultipleEntries = true;       // Allow multiple entries in the same trend
-input int                EntryOffsetPoints    = 50;         // Entry Offset (Points)
-input int                ExitOffsetPoints     = 30;         // Exit Offset (Points)
-input ENUM_CLOSE_MODE    CloseMode            = CLOSE_BASKET;// Exit Mode for TP/SL (Single close / Basket close)
+//--- === [5] Entry Filters ===
+input group "=== [5] Entry Filters ==="
+input bool                 AutoReverseOnFlip    = true;             // Auto-Reverse on Flip
+input bool                 EnableMidCandleExit  = true;             // Exit on Mid-Candle Flip
+input int                  CooldownBars         = 0;                // Cooldown After Flip (Bars)
+input bool                 EnableTimeFilter     = false;            // Enable Time Filter
+input string               StartTime            = "08:00";          // Start Time
+input string               StopTime             = "20:00";          // Stop Time
+input bool                 EnableSession        = false;            // Enable Session Filter
+input ENUM_SESSION_FILTER  PreferredSession     = SESSION_ALL;      // Preferred Session
+input bool                 CloseBeforeWknd      = false;            // Close Before Weekend
+input string               FridayCloseTime      = "20:00";          // Friday Close Time
 
-//--- CLOSE_SINGLE Mode Parameters
-input group              "--- Single Close Mode Parameters ---"
-input int                StopLossPoints       = 500;        // SL Points (from entry price)
-input int                TakeProfitPoints     = 1000;       // TP Points (from entry price)
-input bool               UseTrailingStop      = true;       // Use trailing stop
-input int                TrailingPoints       = 300;        // Trailing stop points
-input int                TrailingStepPoints   = 50;         // Trailing step points
-input bool               UseBreakEven         = true;       // Use break even
-input int                BETriggerPoints      = 300;        // Break even trigger points
-input int                BEOffsetPoints       = 30;         // Break even offset points
+//--- === [6] Trend & Signal Filters ===
+input group "=== [6] Trend & Signal Filters ==="
+input bool                 EnableMATrend        = false;            // Enable MA Filter
+input int                  MAPeriod             = 200;              // MA Period
+input bool                 EnableADX            = false;            // Enable ADX Filter
+input int                  ADXPeriod            = 14;               // ADX Period
+input double               ADXThreshold         = 25.0;             // ADX Threshold
+input bool                 EnableVolume         = false;            // Enable Volume Filter
+input double               VolumeMultiplier     = 1.5;              // Volume Multiplier
 
-//--- CLOSE_BASKET Mode Parameters
-input group              "--- Basket Close Mode Parameters ---"
-input int                BasketProfitTargetPoints = 300;    // Basket Profit Target (average Points)
-input double             BasketProfitTargetUSD    = 100.0;  // Basket Profit Target (USD, 0=disabled)
-input int                BasketStopLossPoints     = 500;    // Basket Stop Loss (average Points)
-input double             BasketStopLossUSD        = 200.0;  // Basket Stop Loss (USD, 0=disabled)
+//--- === [7] Dashboard & UI ===
+input group "=== [7] Dashboard & UI ==="
+input bool                 EnableDashboard      = true;             // Enable Dashboard
+input ENUM_BASE_CORNER     DashboardCorner      = CORNER_LEFT_UPPER;// Dashboard Corner
+input color                ThemeColor           = clrDodgerBlue;    // Theme Color
+input bool                 AutoDetectTheme      = true;             // Auto Detect Theme
+input bool                 ShowCurrentTrend     = true;             // Show Current Trend
+input bool                 ShowSTValue          = true;             // Show ST Value
+input bool                 ShowNextEntryCalc    = true;             // Show Next Entry Calc
+input bool                 ShowLadderCount      = true;             // Show Ladder Count
+input bool                 ShowBasketPnL        = true;             // Show Basket PnL
+input bool                 ShowATRValue         = true;             // Show ATR Value
+input bool                 ShowSpread           = true;             // Show Spread
 
-//--- GROUP: RISK MANAGEMENT
-input group              "--- Risk Management ---"
-input ENUM_LOT_SIZE_MODE LotSizeMode      = LOT_FIXED;      // Lot Mode (Fixed, % Balance, % Equity)
-input double             FixedLot         = 0.01;           // Fixed Lot
-input double             RiskPercent      = 1.0;            // Risk % per Trade
-input double             MaxLotSize       = 10.0;           // Absolute Max Lot
-input int                MagicNumber      = 123456;         // Magic Number
-input int                MaxTradesPerDay  = 10;             // Daily Trade Cap
-input int                MaxOpenPositions = 5;              // Max Parallel Positions
+// Global Pointers
+CLogger           *g_logger;
+CSupertrendCore   *g_st_core;
+CRiskManager      *g_risk;
+CTradeExecutor    *g_executor;
+CDashboard        *g_dashboard;
 
-//--- GROUP: PROTECTION SWITCHES
-input group              "--- Loss Protection (Kill Switches) ---"
-input double             MaxDailyLossPct  = 3.0;            // Max Daily Loss %
-input double             MaxDrawdownPct   = 10.0;           // Max Drawdown %
-input bool               RequireManualReset = false;        // Require EA Restart
-
-//--- GROUP: DASHBOARD & ALERTS
-input group              "--- Dashboard & Visuals ---"
-input bool               ShowDashboard    = true;           // Display Info Panel
-input ENUM_DASHBOARD_CORNER DashCorner    = DASH_TOP_RIGHT; // Panel Location
-input bool               ShowArrows       = true;           // Draw Entry Arrows & Tags
-input color              BullishColor     = clrLime;        // Bullish Trend Color
-input color              BearishColor     = clrRed;         // Bearish Trend Color
-input color              ArrowBuyColor    = clrLime;        // Buy Arrow Color
-input color              ArrowSellColor   = clrRed;         // Sell Arrow Color
-input bool               AlertOnSignal    = true;           // Terminal Audio/Popup
-input bool               PushNotification = true;           // Mobile Push Alert
-input ENUM_LOG_LEVEL     LogLevel         = LOG_ALL;        // Logger Level
-
-//=== MODULE INSTANCES ================================================
-
-CLogger           g_log;
-CSupertrendCore   g_st;
-CRiskManager      g_risk;
-CTradeExecutor    g_exec;
-CAlertManager     g_alert;
-CDashboard        g_dash;
-
-//=== STATE ===========================================================
-
-bool              g_eaActive          = true;
-bool              g_dailyKillHandled  = false;
-double            g_flipPrice         = 0.0;
-bool              g_trendConfirmed    = true;
-int               g_lastTradedTrend   = TREND_NONE;
+datetime          g_last_bar_time = 0;
+datetime          g_last_flip_time = 0;
+bool              g_mid_candle_acted = false;  // Prevents repeated mid-candle close on same bar
 
 //+------------------------------------------------------------------+
-//| Expert initialization                                            |
+//| Expert initialization function                                   |
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   g_log.Init(LogLevel);
-   g_log.Info("OnInit", "SupertrendEA initialising | symbol=" + _Symbol + " | tf=" + EnumToString(Period()));
-
-   //--- Timeframe validation
-   if(TradingTimeframe != PERIOD_CURRENT && Period() != TradingTimeframe)
+   g_logger = new CLogger(StrategyName, true);
+   
+   if(EnableLicence && LicenseKey == "")
      {
-      g_log.Warn("OnInit", "Timeframe Warning: Chart period (" + EnumToString(Period()) + ") does not match configured TradingTimeframe (" + EnumToString(TradingTimeframe) + ")");
-     }
-
-   //--- Instrument validation
-   if(StringLen(AllowedInstruments) > 0 && !IsSymbolAllowed(_Symbol))
-     {
-      g_log.Warn("OnInit", "Instrument Warning: Symbol " + _Symbol + " is not in the allowed basket.");
-     }
-
-   //--- Supertrend core engine
-   ENUM_TIMEFRAMES tf = (TradingTimeframe == PERIOD_CURRENT) ? Period() : TradingTimeframe;
-   if(!g_st.Init(AtrPeriod, AtrMultiplier, SourceType, _Symbol, tf, &g_log))
-     {
-      g_log.Error("OnInit", "SupertrendCore init failed");
+      g_logger.Error("Licence key is empty. Halting.");
       return INIT_FAILED;
      }
-
-   //--- Risk manager
-   if(!g_risk.Init(LotSizeMode, FixedLot, RiskPercent, MaxLotSize,
-                   MaxDailyLossPct, MaxDrawdownPct, RequireManualReset,
-                   MaxTradesPerDay, MaxOpenPositions, MagicNumber, &g_log))
-     {
-      g_log.Error("OnInit", "RiskManager init failed");
-      return INIT_FAILED;
-     }
-
-   //--- Trade executor
-   if(!g_exec.Init(MagicNumber, 10, "ST_EA", 5, &g_log))
-     {
-      g_log.Error("OnInit", "TradeExecutor init failed");
-      return INIT_FAILED;
-     }
-
-   //--- Alert manager
-   g_alert.Init(AlertOnSignal, PushNotification, false, false, true, &g_log);
-
-   //--- Dashboard
-   g_dash.Init(ShowDashboard, ShowArrows, DashCorner,
-               BullishColor, BearishColor, ArrowBuyColor, ArrowSellColor, &g_log);
-
-   g_log.Info("OnInit", "SupertrendEA initialised successfully");
-   return INIT_SUCCEEDED;
+     
+   g_st_core = new CSupertrendCore(_Symbol, ST_Timeframe, ST_Period, ST_Multiplier, 
+                                   DrawSupertrend, BullishColor, BearishColor, LineThickness, StrategyName, g_logger);
+   if(!g_st_core.Init()) return INIT_FAILED;
+   g_st_core.CalculateHistorical(500); // Pre-calculate
+   
+   g_risk = new CRiskManager(MaxDrawdownUSD, CloseAllOnMaxDD, LadderLotMode, FixedLotSize, LotSequence, MartingaleMult, AutoRiskPercent,
+                             SLMode, FixedSL_Points, ATRSL_Multiplier, g_logger);
+                             
+   g_executor = new CTradeExecutor(UniqueMagicNumber, MaxLadderEntries, RetestTolPoints, MinBarsBetween, MinDistBetween, BounceConf,
+                                   TPLogic, FixedTP_Points, BasketTP_USD, BasketTP_Percent,
+                                   EnableTrailing, TrailStartPoints, TrailStepPoints, EnableBreakeven, BreakevenTrigger, BreakevenOffset,
+                                   g_risk, g_logger);
+                                   
+   g_dashboard = new CDashboard(EnableDashboard, DashboardCorner, ThemeColor, AutoDetectTheme,
+                                ShowCurrentTrend, ShowSTValue, ShowNextEntryCalc, ShowLadderCount,
+                                ShowBasketPnL, ShowATRValue, ShowSpread, StrategyName);
+   g_dashboard.Init();
+   
+   return(INIT_SUCCEEDED);
   }
 
 //+------------------------------------------------------------------+
-//| Expert deinitialization                                          |
+//| Expert deinitialization function                                 |
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
   {
-   g_st.Deinit();
-   g_dash.Deinit();
-   g_log.Info("OnDeinit", "SupertrendEA removed | reason=" + IntegerToString(reason));
+   delete g_dashboard;
+   delete g_executor;
+   delete g_risk;
+   delete g_st_core;
+   delete g_logger;
   }
 
 //+------------------------------------------------------------------+
@@ -177,288 +167,120 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTick()
   {
-   //--- STEP 1: Update peak equity and check drawdown kill switch
-   g_risk.UpdateDrawdown();
-   if(g_risk.IsDrawdownKillActive())
+   // Check pre-conditions (Spread)
+   int spread = (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+   
+   // Handle new bar
+   datetime current_time = iTime(_Symbol, PERIOD_CURRENT, 0);
+   bool is_new_bar = false;
+   if(current_time != g_last_bar_time)
      {
-      if(g_eaActive)
-        {
-         g_exec.CloseAllPositions();
-         g_alert.SendKillSwitchAlert("MAX DRAWDOWN HIT — TRADING PERMANENTLY STOPPED");
-         g_eaActive = false;
-        }
-      UpdateDashboard();
-      return;
-     }
-
-   //--- STEP 2: Daily loss kill switch
-   if(g_risk.CheckDailyLossKill())
-     {
-      if(!g_dailyKillHandled)
-        {
-         g_exec.CloseAllPositions();
-         g_alert.SendKillSwitchAlert("DAILY LOSS LIMIT HIT — TRADING SUSPENDED FOR TODAY");
-         g_dailyKillHandled = true;
-        }
-      UpdateDashboard();
-      return;
-     }
-
-   if(!g_eaActive) return;
-
-   //--- STEP 3: Timeframe & symbol safety check
-   bool symValid = (StringLen(AllowedInstruments) == 0 || IsSymbolAllowed(_Symbol));
-   if(!symValid)
-     {
-      UpdateDashboard();
-      return;
-     }
-
-   //--- STEP 4: Calculate Supertrend
-   int calcShift = OnCandleClose ? 1 : 0;
-   double oldBand = g_st.GetBandValue();
-   g_st.Calculate(calcShift);
-   int signal = g_st.GetSignal();
-   int trend = g_st.GetTrend();
-
-   //--- STEP 5: Manage Exits
-   if(ExitMode == EXIT_ON_TP_SL)
-     {
-      if(CloseMode == CLOSE_BASKET)
-        {
-         g_exec.ManageBasketExits(trend, BasketProfitTargetPoints, BasketProfitTargetUSD, BasketStopLossPoints, BasketStopLossUSD, ExitOffsetPoints);
-        }
-      else
-        {
-         g_exec.ManageTrailingStop(trend, TrailingPoints, TrailingStepPoints);
-         g_exec.ManageBreakEven(BETriggerPoints, BEOffsetPoints);
-        }
-     }
-
-   //--- STEP 6: Reversal signal logic
-   bool triggerReversalEntry = false;
-   if(signal != SIGNAL_NONE)
-     {
-      triggerReversalEntry = true;
-      g_trendConfirmed = true;
-      g_log.Info("OnTick", "Trend flip detected. Reversing positions immediately.");
-      if(ReverseOnTrendChange || ExitMode == EXIT_ON_TREND_CHANGE)
-        {
-         int closeDir = (trend == TREND_BULLISH) ? SIGNAL_SELL : SIGNAL_BUY;
-         g_exec.ClosePositions(closeDir);
-         g_log.Info("OnTick", "Closed opposite positions on trend flip.");
-        }
-     }
-
-   //--- STEP 7: Check count and open positions
-   int currentTrendPositions = 0;
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-     {
-      ulong ticket = PositionGetTicket(i);
-      if(!ticket) continue;
-      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
-         (int)PositionGetInteger(POSITION_MAGIC) == MagicNumber)
-        {
-         ENUM_POSITION_TYPE posType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-         if(trend == TREND_BULLISH && posType == POSITION_TYPE_BUY)
-            currentTrendPositions++;
-         else if(trend == TREND_BEARISH && posType == POSITION_TYPE_SELL)
-            currentTrendPositions++;
-        }
-     }
-
-   int totalOpenPositions = g_risk.CountOpenPositions();
-
-   if(g_risk.CanOpenTrade())
-     {
-      bool triggerEntry = false;
-      double entryPrice = 0.0;
+      is_new_bar = true;
+      g_last_bar_time = current_time;
+      g_mid_candle_acted = false;  // Reset flag on new bar
       
-      // Determine if initial entry or ladder entry is needed
-      if(currentTrendPositions == 0)
+      // Calculate ST on new bar
+      int shift = (EntryConf == ENTRY_CANDLE_CLOSE) ? 1 : 0;
+      if(g_st_core.CalculateCurrentBar(shift))
         {
-         // Initial Entry
-         if(triggerReversalEntry)
+         ENUM_TREND_DIRECTION current_trend = g_st_core.GetCurrentTrend();
+         ENUM_TREND_DIRECTION prev_trend = g_st_core.GetPreviousTrend();
+         double st_val = g_st_core.GetCurrentSTValue();
+         
+         double atr_val = 0;
+         double atr_buf[];
+         if(CopyBuffer(iATR(_Symbol, ST_Timeframe, ST_Period), 0, 1, 1, atr_buf) > 0) atr_val = atr_buf[0];
+         
+         // Flip detection
+         if(prev_trend != TREND_NONE && current_trend != prev_trend)
            {
-            triggerEntry = true;
-            entryPrice = (trend == TREND_BULLISH) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
-           }
-         else if(g_lastTradedTrend != trend && EnterOnTrendChange)
-           {
-            triggerEntry = true;
-            entryPrice = (trend == TREND_BULLISH) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
-           }
-        }
-      else if(AllowMultipleEntries && totalOpenPositions < MaxOpenPositions)
-        {
-         // Ladder Entry Check (Touch & Go logic)
-         if(trend == TREND_BULLISH)
-           {
-            datetime lastTime = g_exec.GetLastEntryTime(SIGNAL_BUY);
-            double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-            double stValue = g_st.GetBandValue();
+            g_logger.Info("Trend Flipped!");
+            g_last_flip_time = current_time;
             
-            bool touched = false;
-            if(OnCandleClose)
-              {
-               double low1 = iLow(_Symbol, Period(), 1);
-               if(low1 <= stValue + EntryOffsetPoints * _Point) touched = true;
-              }
-            else
-              {
-               if(ask <= stValue + EntryOffsetPoints * _Point) touched = true;
-              }
-              
-            if(touched && iTime(_Symbol, Period(), 0) > lastTime)
-              {
-               triggerEntry = true;
-               entryPrice = ask;
-              }
-           }
-         else if(trend == TREND_BEARISH)
-           {
-            datetime lastTime = g_exec.GetLastEntryTime(SIGNAL_SELL);
-            double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-            double stValue = g_st.GetBandValue();
+            // Close old
+            g_executor.CloseAllByDirection(prev_trend);
+            g_executor.ResetLadderState();
             
-            bool touched = false;
-            if(OnCandleClose)
+            // Open new
+            if(AutoReverseOnFlip && spread <= MaxSpreadPoints)
               {
-               double high1 = iHigh(_Symbol, Period(), 1);
-               if(high1 >= stValue - EntryOffsetPoints * _Point) touched = true;
-              }
-            else
-              {
-               if(bid >= stValue - EntryOffsetPoints * _Point) touched = true;
-              }
-              
-            if(touched && iTime(_Symbol, Period(), 0) > lastTime)
-              {
-               triggerEntry = true;
-               entryPrice = bid;
+               g_executor.OpenInitialEntry(current_trend, st_val, atr_val);
               }
            }
-        }
-
-      if(triggerEntry)
-        {
-         int tradeSignal = (trend == TREND_BULLISH) ? SIGNAL_BUY : SIGNAL_SELL;
-         
-         double sl = 0.0;
-         double tp = 0.0;
-         
-         // Only set SL/TP on entry if CloseMode is CLOSE_SINGLE and ExitMode is EXIT_ON_TP_SL
-         if(CloseMode == CLOSE_SINGLE && ExitMode == EXIT_ON_TP_SL)
+         else
            {
-            sl = g_risk.CalcSLPrice(tradeSignal, entryPrice, StopLossPoints, ExitOffsetPoints);
-            tp = g_risk.CalcTPPrice(tradeSignal, entryPrice, TakeProfitPoints, ExitOffsetPoints);
-           }
-         
-         double slDist = (sl > 0) ? MathAbs(entryPrice - sl) : StopLossPoints * _Point;
-         double lot = g_risk.CalculateLot(slDist);
-         
-         int tradeNum = currentTrendPositions + 1;
-
-         if(g_exec.OpenTrade(tradeSignal, lot, sl, tp, (EntryOffsetPoints > 0), EntryOffsetPoints, tradeNum))
-           {
-            g_risk.IncrementTradeCount();
-            g_alert.SendSignalAlert(tradeSignal, entryPrice, 0.0);
-            g_lastTradedTrend = trend;
-            
-            // Draw signal visual tag
-            datetime arrTime = iTime(_Symbol, Period(), calcShift);
-            double arrPrice = (tradeSignal == SIGNAL_BUY)
-                              ? iLow(_Symbol, Period(), calcShift) * 0.9995
-                              : iHigh(_Symbol, Period(), calcShift) * 1.0005;
-            g_dash.DrawArrow(tradeSignal, arrTime, arrPrice);
-            g_dash.DrawTag(tradeSignal, arrTime, arrPrice);
+            // Retest & Ladder Logic
+            if(EnableLaddering && spread <= MaxSpreadPoints && current_trend != TREND_NONE)
+              {
+               // Cooldown check
+               int bars_since_flip = iBarShift(_Symbol, PERIOD_CURRENT, g_last_flip_time);
+               if(bars_since_flip >= CooldownBars)
+                 {
+                  double prev_st_val = g_st_core.GetPreviousSTValue();
+                  g_executor.CheckRetestAndLadder(current_trend, st_val, prev_st_val, atr_val);
+                 }
+              }
            }
         }
      }
-
-   //--- Draw Supertrend line on chart
-   double stValues[];
-   int stTrends[];
-   g_st.CalculateHistory(stValues, stTrends, 150);
-   g_dash.DrawSupertrendLine(stValues, stTrends, 150);
-
-   UpdateDashboard();
-  }
-
-//+------------------------------------------------------------------+
-//| Update the dashboard with current stats                          |
-//+------------------------------------------------------------------+
-void UpdateDashboard()
-  {
-   if(!ShowDashboard) return;
    
-   bool symValid = (StringLen(AllowedInstruments) == 0 || IsSymbolAllowed(_Symbol));
-   int openCount = g_risk.CountOpenPositions();
-   int trend = g_st.GetTrend();
-   int openSide = (g_exec.GetLastEntryPrice(SIGNAL_BUY) > 0) ? SIGNAL_BUY : ((g_exec.GetLastEntryPrice(SIGNAL_SELL) > 0) ? SIGNAL_SELL : SIGNAL_NONE);
-   
-   double nextLadderPrice = 0.0;
-   if(openCount > 0 && openCount < MaxOpenPositions)
+   //--- Mid-candle trend flip detection (tick-level) ---
+   // Checks bar 0's forming price against ST bands without modifying permanent state.
+   // If price crosses the Supertrend line mid-candle, close positions immediately.
+   if(EnableMidCandleExit && !is_new_bar && !g_mid_candle_acted)
      {
-      nextLadderPrice = g_st.GetBandValue();
+      ENUM_TREND_DIRECTION flip_trend = TREND_NONE;
+      double flip_st_value = 0.0;
+      
+      if(g_st_core.CheckMidCandleFlip(flip_trend, flip_st_value))
+        {
+         ENUM_TREND_DIRECTION old_trend = g_st_core.GetCurrentTrend();
+         g_logger.Info("Mid-candle trend flip detected! Closing " + 
+                       ((old_trend == TREND_BULLISH) ? "BUY" : "SELL") + " positions.");
+         
+         // Close old direction positions
+         g_executor.CloseAllByDirection(old_trend);
+         g_executor.ResetLadderState();
+         
+         // Force recalculate bar 0 to commit the flip to permanent state
+         g_st_core.CalculateCurrentBar(0);
+         g_last_flip_time = current_time;
+         
+         // Open new position in flipped direction
+         if(AutoReverseOnFlip && spread <= MaxSpreadPoints)
+           {
+            double atr_val = 0;
+            double atr_buf[];
+            if(CopyBuffer(iATR(_Symbol, ST_Timeframe, ST_Period), 0, 0, 1, atr_buf) > 0) atr_val = atr_buf[0];
+            g_executor.OpenInitialEntry(flip_trend, flip_st_value, atr_val);
+           }
+         
+         g_mid_candle_acted = true;  // Prevent repeated triggers on same bar
+        }
      }
      
-   string lastTradeStr = "None";
-   if(openSide == SIGNAL_BUY)
+   // Manage Positions on every tick for Trailing / TP
+   ENUM_TREND_DIRECTION curr = g_st_core.GetCurrentTrend();
+   g_executor.ManageExistingPositions(curr);
+   
+   // Max Drawdown Check
+   double pnl = g_executor.GetBasketPnL();
+   if(g_risk.CheckMaxDrawdown(pnl))
      {
-      double p = g_exec.GetLastEntryPrice(SIGNAL_BUY);
-      if(p > 0) lastTradeStr = "BUY @ " + DoubleToString(p, _Digits);
-     }
-   else if(openSide == SIGNAL_SELL)
-     {
-      double p = g_exec.GetLastEntryPrice(SIGNAL_SELL);
-      if(p > 0) lastTradeStr = "SELL @ " + DoubleToString(p, _Digits);
+      g_executor.CloseAllByDirection(TREND_BULLISH);
+      g_executor.CloseAllByDirection(TREND_BEARISH);
      }
      
-   double pnl = 0.0;
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   // Update Dashboard
+   if(EnableDashboard)
      {
-      ulong ticket = PositionGetTicket(i);
-      if(!ticket) continue;
-      if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
-         (int)PositionGetInteger(POSITION_MAGIC) == MagicNumber)
-        {
-         ENUM_POSITION_TYPE type = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-         if((trend == TREND_BULLISH && type == POSITION_TYPE_BUY) ||
-            (trend == TREND_BEARISH && type == POSITION_TYPE_SELL))
-           {
-            pnl += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP) + PositionGetDouble(POSITION_COMMISSION);
-           }
-        }
+      double atr_val = 0;
+      double atr_buf[];
+      if(CopyBuffer(iATR(_Symbol, ST_Timeframe, ST_Period), 0, 0, 1, atr_buf) > 0) atr_val = atr_buf[0];
+      
+      g_dashboard.Update(g_st_core.GetCurrentTrend(), g_st_core.GetCurrentSTValue(), g_executor.GetTrendStartPrice(),
+                         atr_val, spread, g_executor.GetLadderCount(), MaxLadderEntries, pnl, g_executor.GetPositionsCount(),
+                         g_executor.GetTotalVolume(), g_executor.GetAvgEntryPrice(), AccountInfoDouble(ACCOUNT_EQUITY));
      }
-
-   g_dash.Update(
-      g_eaActive && symValid,
-      trend,
-      openSide,
-      pnl,
-      g_risk.GetDailyPnL(),
-      g_risk.GetDailyTradeCount(), MaxTradesPerDay,
-      g_risk.GetDailyLossPercent(), MaxDailyLossPct,
-      g_risk.GetDrawdownPercent(),  MaxDrawdownPct,
-      symValid, openCount, nextLadderPrice, lastTradeStr,
-      g_trendConfirmed, g_flipPrice, TrendStartOffsetPoints
-   );
   }
-
 //+------------------------------------------------------------------+
-//| Helper to verify if symbol is in configured allowed basket       |
-//+------------------------------------------------------------------+
-bool IsSymbolAllowed(string symbol)
-  {
-   string allowed[];
-   int total = StringSplit(AllowedInstruments, ',', allowed);
-   for(int i = 0; i < total; i++)
-     {
-      string sym = allowed[i];
-      StringTrimLeft(sym);
-      StringTrimRight(sym);
-      if(sym == symbol) return true;
-     }
-   return false;
-  }

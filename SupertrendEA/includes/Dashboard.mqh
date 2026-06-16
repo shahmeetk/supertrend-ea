@@ -1,281 +1,261 @@
 //+------------------------------------------------------------------+
-//|  Dashboard.mqh — Karuna Bullion Chart Overlay & Dashboard        |
-//|  SupertrendEA_MT5  v1.0.0                                        |
+//|                                                    Dashboard.mqh |
+//|                                                        Meet Shah |
+//|                                      https://www.metatrader5.com |
 //+------------------------------------------------------------------+
-#ifndef DASHBOARD_MQH
-#define DASHBOARD_MQH
+#property copyright "Meet Shah"
+#property link      "https://www.metatrader5.com"
+#property version   "1.00"
 
-#include "Logger.mqh"
 #include "Constants.mqh"
 
-enum ENUM_DASHBOARD_CORNER
-  {
-   DASH_TOP_LEFT     = CORNER_LEFT_UPPER,
-   DASH_TOP_RIGHT    = CORNER_RIGHT_UPPER,
-   DASH_BOTTOM_LEFT  = CORNER_LEFT_LOWER,
-   DASH_BOTTOM_RIGHT = CORNER_RIGHT_LOWER
-  };
-
-#define PANEL_ROWS 6
-#define OBJ_PREFIX "ST_PANEL_"
-#define ARROW_PREFIX "ST_ARR_"
-#define TAG_PREFIX   "ST_TAG_"
-
+//+------------------------------------------------------------------+
+//| CDashboard class                                                 |
+//+------------------------------------------------------------------+
 class CDashboard
   {
 private:
-   bool                  m_show;
-   bool                  m_showArrows;
-   ENUM_DASHBOARD_CORNER m_corner;
-   color                 m_bullColor;
-   color                 m_bearColor;
-   color                 m_buyArrowColor;
-   color                 m_sellArrowColor;
-   bool                  m_initialized;
-   CLogger              *m_log;
-
-   void EnsureRect(string name, int x, int y, int w, int h, color bgClr, color borderClr)
-     {
-      if(ObjectFind(0, name) >= 0) return;
-      ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-      ObjectSetInteger(0, name, OBJPROP_XSIZE, w);
-      ObjectSetInteger(0, name, OBJPROP_YSIZE, h);
-      ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bgClr);
-      ObjectSetInteger(0, name, OBJPROP_BORDER_COLOR, borderClr);
-      ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-      ObjectSetInteger(0, name, OBJPROP_CORNER, m_corner);
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-     }
-
-   void EnsureLabel(string name, int x, int y, string text, color clr, string font="Arial", int size=8)
-     {
-      if(ObjectFind(0, name) < 0)
-        {
-         ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
-         ObjectSetInteger(0, name, OBJPROP_CORNER, m_corner);
-         ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-         ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-         ObjectSetInteger(0, name, OBJPROP_FONTSIZE, size);
-         ObjectSetString (0, name, OBJPROP_FONT, font);
-         ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-        }
-      ObjectSetString(0, name, OBJPROP_TEXT, text);
-      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-     }
-
-   void DeleteByPrefix(string pfx)
-     {
-      for(int i = ObjectsTotal(0) - 1; i >= 0; i--)
-        {
-         string name = ObjectName(0, i);
-         if(StringFind(name, pfx) == 0)
-            ObjectDelete(0, name);
-        }
-     }
-
+   bool              m_enabled;
+   ENUM_BASE_CORNER  m_corner;
+   color             m_theme_color;
+   bool              m_auto_theme;
+   string            m_prefix;
+   
+   bool              m_show_trend;
+   bool              m_show_st_value;
+   bool              m_show_next_entry;
+   bool              m_show_ladder;
+   bool              m_show_pnl;
+   bool              m_show_atr;
+   bool              m_show_spread;
+   
+   color             m_bg_color;
+   color             m_text_color;
+   color             m_border_color;
+   
+   void              CreateLabel(string name, string text, int x, int y, int size, color clr, ENUM_ANCHOR_POINT anchor);
+   void              CreateRect(string name, int x, int y, int w, int h, color bg, color border);
+   
 public:
-   CDashboard() : m_show(true), m_showArrows(true), m_initialized(false), m_log(NULL) {}
+                     CDashboard(bool enable, ENUM_BASE_CORNER corner, color theme, bool auto_theme,
+                                bool show_trend, bool show_st, bool show_next, bool show_lad,
+                                bool show_pnl, bool show_atr, bool show_spread, string prefix);
+                    ~CDashboard();
+                    
+   void              Init();
+   void              Update(ENUM_TREND_DIRECTION trend, double st_value, double trend_start_price,
+                            double atr, int spread, int lad_count, int max_lad, double basket_pnl, 
+                            int pos_count, double total_vol, double avg_price, double equity);
+   void              CleanUp();
+  };
 
-   void Init(bool show, bool showArrows, ENUM_DASHBOARD_CORNER corner,
-             color bullColor, color bearColor, color buyArrowColor, color sellArrowColor,
-             CLogger *log)
+//+------------------------------------------------------------------+
+//| Constructor                                                      |
+//+------------------------------------------------------------------+
+CDashboard::CDashboard(bool enable, ENUM_BASE_CORNER corner, color theme, bool auto_theme,
+                       bool show_trend, bool show_st, bool show_next, bool show_lad,
+                       bool show_pnl, bool show_atr, bool show_spread, string prefix)
+  {
+   m_enabled = enable;
+   m_corner = corner;
+   m_theme_color = theme;
+   m_auto_theme = auto_theme;
+   
+   m_show_trend = show_trend;
+   m_show_st_value = show_st;
+   m_show_next_entry = show_next;
+   m_show_ladder = show_lad;
+   m_show_pnl = show_pnl;
+   m_show_atr = show_atr;
+   m_show_spread = show_spread;
+   m_prefix = prefix;
+  }
+
+//+------------------------------------------------------------------+
+//| Destructor                                                       |
+//+------------------------------------------------------------------+
+CDashboard::~CDashboard()
+  {
+   CleanUp();
+  }
+
+//+------------------------------------------------------------------+
+//| Init Base Colors and Background                                  |
+//+------------------------------------------------------------------+
+void CDashboard::Init()
+  {
+   if(!m_enabled) return;
+   
+   color chart_bg = (color)ChartGetInteger(0, CHART_COLOR_BACKGROUND);
+   if(m_auto_theme)
      {
-      m_show = show; m_showArrows = showArrows; m_corner = corner;
-      m_bullColor = bullColor; m_bearColor = bearColor;
-      m_buyArrowColor = buyArrowColor; m_sellArrowColor = sellArrowColor;
-      m_log = log;
-
-      if(!m_show) return;
-
-      color bgClr = C'20,20,20';
-      color borderClr = clrDimGray;
-      
-      // Base Panel
-      EnsureRect(OBJ_PREFIX+"MAIN_BG", 10, 20, 280, 360, bgClr, borderClr);
-
-      // Section Titles
-      EnsureLabel(OBJ_PREFIX+"M_HDR", 20, 30, "KARUNA BULLION EA", clrDeepSkyBlue, "Arial", 12);
-      EnsureLabel(OBJ_PREFIX+"LINE1", 20, 50, "-----------------------------", clrDimGray);
-      EnsureLabel(OBJ_PREFIX+"LINE2", 20, 160, "-----------------------------", clrDimGray);
-      EnsureLabel(OBJ_PREFIX+"LINE3", 20, 290, "----------- TRADE -----------", clrDimGray);
-
-      // Main Panel Labels
-      EnsureLabel(OBJ_PREFIX+"L_ACC", 20, 70, "Account :", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_BRK", 20, 85, "Broker  :", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_BAL", 20, 105, "Balance :", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_EQU", 20, 120, "Equity  :", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_PNL", 20, 135, "Net P&L :", clrSilver);
-
-      EnsureLabel(OBJ_PREFIX+"L_VAL", 20, 175, "Validation:", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_TND", 20, 195, "Trend   :", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_POS", 20, 210, "Positions:", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_LAD", 20, 225, "Next Lad:", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_LST", 20, 240, "Last Trd:", clrSilver);
-      EnsureLabel(OBJ_PREFIX+"L_STT", 20, 265, "Status  :", clrSilver);
-
-
-      m_initialized = true;
-      ChartRedraw();
-     }
-
-   void Update(bool eaActive, int trend, int openSide, double pnl,
-                double dailyPnl, int tradeCount, int maxTrades,
-                double lossPct, double maxLoss, double ddPct, double maxDD,
-                bool symbolValid, int openPosCount,
-                double nextLadderPrice, string lastTradeStr,
-                bool trendConfirmed, double flipPrice, int startOffsetPoints)
-     {
-      if(!m_show || !m_initialized) return;
-
-      string validationStr = "Valid";
-      color validationClr = clrLime;
-      if(!symbolValid)
+      // simple luminance check
+      int r = (chart_bg & 0xFF);
+      int g = ((chart_bg >> 8) & 0xFF);
+      int b = ((chart_bg >> 16) & 0xFF);
+      double lum = 0.299*r + 0.587*g + 0.114*b;
+      if(lum > 128)
         {
-         validationStr = "Symbol Blocked";
-         validationClr = clrRed;
-        }
-
-      string status = eaActive ? "Active" : "Stopped";
-      color statClr = eaActive ? clrLime : clrOrange;
-      if(!symbolValid) { status = "Blocked"; statClr = clrRed; }
-
-      string trendStr = (trend == TREND_BULLISH) ? "▲ BULLISH" :
-                        (trend == TREND_BEARISH) ? "▼ BEARISH" : "NEUTRAL";
-      color trendClr = (trend == TREND_BULLISH) ? m_bullColor : (trend == TREND_BEARISH ? m_bearColor : clrGray);
-
-      if(!trendConfirmed && trend != TREND_NONE)
-        {
-         trendStr += " (PENDING)";
-         trendClr = clrOrange;
-        }
-
-      // Update Main Values
-      EnsureLabel(OBJ_PREFIX+"V_ACC", 120, 70, IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)), clrGold);
-      EnsureLabel(OBJ_PREFIX+"V_BRK", 120, 85, AccountInfoString(ACCOUNT_COMPANY), clrWhite);
-      EnsureLabel(OBJ_PREFIX+"V_BAL", 120, 105, DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2), clrGreen);
-      EnsureLabel(OBJ_PREFIX+"V_EQU", 120, 120, DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2), clrLightSkyBlue);
-      EnsureLabel(OBJ_PREFIX+"V_PNL", 120, 135, DoubleToString(pnl, 2), pnl < 0 ? clrRed : clrLime);
-
-      EnsureLabel(OBJ_PREFIX+"V_VAL", 120, 175, validationStr, validationClr);
-      EnsureLabel(OBJ_PREFIX+"V_TND", 120, 195, trendStr, trendClr);
-      EnsureLabel(OBJ_PREFIX+"V_POS", 120, 210, IntegerToString(openPosCount) + " open", clrWhite);
-      
-      string ladStr = "None";
-      color ladClr = clrOrange;
-      if(!trendConfirmed && flipPrice > 0 && trend != TREND_NONE)
-        {
-         double targetPrice = (trend == TREND_BULLISH) 
-                              ? flipPrice + startOffsetPoints * _Point 
-                              : flipPrice - startOffsetPoints * _Point;
-         ladStr = "Conf @ " + DoubleToString(targetPrice, _Digits);
-         ladClr = clrYellow;
-        }
-      else if(nextLadderPrice > 0)
-        {
-         ladStr = DoubleToString(nextLadderPrice, _Digits);
-        }
-      EnsureLabel(OBJ_PREFIX+"V_LAD", 120, 225, ladStr, ladClr);
-      EnsureLabel(OBJ_PREFIX+"V_LST", 120, 240, lastTradeStr, clrWhite);
-      EnsureLabel(OBJ_PREFIX+"V_STT", 120, 265, status, statClr);
-      
-      // Current Trade Info
-      string side = (openSide == SIGNAL_BUY) ? "BULL BASKET" : (openSide == SIGNAL_SELL ? "BEAR BASKET" : "NO BASKET");
-      EnsureLabel(OBJ_PREFIX+"T_SYM", 20, 310, _Symbol, clrYellow, "Arial", 9);
-      EnsureLabel(OBJ_PREFIX+"T_SID", 90, 310, side, (openSide == SIGNAL_BUY ? clrLime : (openSide == SIGNAL_SELL ? clrRed : clrGray)));
-      EnsureLabel(OBJ_PREFIX+"T_PNL", 180, 310, pnl > 0 ? "+"+DoubleToString(pnl,2) : DoubleToString(pnl,2), pnl < 0 ? clrRed : clrLime);
-
-      ChartRedraw();
-     }
-
-   //--- Draw signal arrow
-   void               DrawArrow(int signal, datetime barTime, double price)
-     {
-      if(!m_showArrows) return;
-      string name = ARROW_PREFIX + IntegerToString((int)barTime) + "_" + IntegerToString(signal);
-      if(ObjectFind(0, name) >= 0) return;
-
-      ObjectCreate(0, name, OBJ_ARROW, 0, barTime, price);
-      if(signal == SIGNAL_BUY)
-        {
-         ObjectSetInteger(0, name, OBJPROP_ARROWCODE, 233);
-         ObjectSetInteger(0, name, OBJPROP_COLOR, m_buyArrowColor);
-         ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_TOP);
+         m_bg_color = clrWhiteSmoke;
+         m_text_color = clrBlack;
+         m_border_color = clrDarkGray;
         }
       else
         {
-         ObjectSetInteger(0, name, OBJPROP_ARROWCODE, 234);
-         ObjectSetInteger(0, name, OBJPROP_COLOR, m_sellArrowColor);
-         ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_BOTTOM);
+         m_bg_color = clrBlack;
+         m_text_color = clrWhite;
+         m_border_color = clrGray;
         }
-      ObjectSetInteger(0, name, OBJPROP_WIDTH, 2);
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-      ChartRedraw();
      }
-
-   //--- Draw Buy/Sell Tag
-   void               DrawTag(int signal, datetime barTime, double price)
+   else
      {
-      if(!m_showArrows) return;
-      string name = TAG_PREFIX + IntegerToString((int)barTime) + "_" + IntegerToString(signal);
-      if(ObjectFind(0, name) >= 0) return;
-
-      ObjectCreate(0, name, OBJ_TEXT, 0, barTime, price);
-      ObjectSetString(0, name, OBJPROP_TEXT, (signal == SIGNAL_BUY ? " [BUY] " : " [SELL] "));
-      ObjectSetInteger(0, name, OBJPROP_COLOR, (signal == SIGNAL_BUY ? m_buyArrowColor : m_sellArrowColor));
-      ObjectSetInteger(0, name, OBJPROP_FONTSIZE, 8);
-      ObjectSetString(0, name, OBJPROP_FONT, "Arial Bold");
-      ObjectSetInteger(0, name, OBJPROP_ANCHOR, (signal == SIGNAL_BUY ? ANCHOR_TOP : ANCHOR_BOTTOM));
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-      ChartRedraw();
+      m_bg_color = clrBlack;
+      m_text_color = clrWhite;
+      m_border_color = m_theme_color;
      }
+  }
 
-    void               Deinit()
-      {
-       DeleteByPrefix(OBJ_PREFIX);
-       DeleteByPrefix(ARROW_PREFIX);
-       DeleteByPrefix(TAG_PREFIX);
-       DeleteByPrefix("ST_LINE_");
-       ChartRedraw();
-      }
+//+------------------------------------------------------------------+
+//| Update UI elements                                               |
+//+------------------------------------------------------------------+
+void CDashboard::Update(ENUM_TREND_DIRECTION trend, double st_value, double trend_start_price,
+                        double atr, int spread, int lad_count, int max_lad, double basket_pnl, 
+                        int pos_count, double total_vol, double avg_price, double equity)
+  {
+   if(!m_enabled) return;
+   
+   int basex = 20;
+   int basey = 30;
+   
+   ENUM_BASE_CORNER corner = m_corner;
+   if(m_corner == CORNER_RIGHT_UPPER) { basex = 340; }
+   if(m_corner == CORNER_LEFT_LOWER)  { basey = 380; }
+   if(m_corner == CORNER_RIGHT_LOWER) { basex = 340; basey = 380; }
+   
+   // Background - taller to accommodate proper spacing
+   CreateRect("bg", basex-10, basey-10, 340, 330, m_bg_color, m_border_color);
+   
+   // ─── Title ───
+   string title = "SUPERTREND EA - KARUNA BULLION";
+   CreateLabel("title", title, basex, basey, 10, m_theme_color, ANCHOR_LEFT_UPPER);
+   CreateLabel("div1", "═══════════════════════════════════════", basex, basey+18, 9, m_border_color, ANCHOR_LEFT_UPPER);
+   
+   int y = basey + 38;
+   
+   // ─── 1. Trend Direction (color-coded) ───
+   string tr_str = "── FLAT ──";
+   color tr_clr = m_text_color;
+   if(trend == TREND_BULLISH) { tr_str = "▲▲ BULLISH ▲▲"; tr_clr = clrLime; }
+   else if(trend == TREND_BEARISH) { tr_str = "▼▼ BEARISH ▼▼"; tr_clr = clrRed; }
+   CreateLabel("trend", "TREND       : " + tr_str, basex, y, 10, tr_clr, ANCHOR_LEFT_UPPER);
+   y += 22;
+   
+   // ─── 2. Trend Start Price ───
+   string start_price_str = (trend_start_price > 0) ? DoubleToString(trend_start_price, _Digits) : "N/A";
+   CreateLabel("trend_start", "ENTRY VALUE : " + start_price_str, basex, y, 9, m_text_color, ANCHOR_LEFT_UPPER);
+   y += 20;
+   
+   // ─── 3. Next Trend Change Value (ST line) ───
+   CreateLabel("st", "CHANGE LEVEL: " + DoubleToString(st_value, _Digits), basex, y, 9, clrOrange, ANCHOR_LEFT_UPPER);
+   y += 20;
+   
+   // ─── Divider ───
+   CreateLabel("div2", "───────────────────────────────────────", basex, y, 9, m_border_color, ANCHOR_LEFT_UPPER);
+   y += 18;
+   
+   // ─── 4. Trade Quantities & Volume ───
+   string type_str = (trend == TREND_BULLISH) ? "BUY" : (trend == TREND_BEARISH) ? "SELL" : "NONE";
+   color type_clr = (trend == TREND_BULLISH) ? clrLime : (trend == TREND_BEARISH) ? clrRed : m_text_color;
+   CreateLabel("qty", StringFormat("TRADE QTY   : %d / %d  [%s]", pos_count, max_lad, type_str), basex, y, 9, type_clr, ANCHOR_LEFT_UPPER);
+   y += 20;
+   
+   CreateLabel("vol", StringFormat("TOTAL LOT   : %.2f", total_vol), basex, y, 9, m_text_color, ANCHOR_LEFT_UPPER);
+   y += 20;
+   
+   CreateLabel("avg_price", "AVG PRICE   : " + DoubleToString(avg_price, _Digits), basex, y, 9, m_text_color, ANCHOR_LEFT_UPPER);
+   y += 20;
+   
+   // ─── Divider ───
+   CreateLabel("div3", "───────────────────────────────────────", basex, y, 9, m_border_color, ANCHOR_LEFT_UPPER);
+   y += 18;
+   
+   // ─── 5. Open P&L & Equity ───
+   color pnl_clr = (basket_pnl > 0) ? clrLime : (basket_pnl < 0) ? clrRed : m_text_color;
+   string pnl_symbol = (basket_pnl >= 0) ? "+" : "";
+   CreateLabel("pnl", StringFormat("CURRENT P&L : %s$%.2f", pnl_symbol, basket_pnl), basex, y, 10, pnl_clr, ANCHOR_LEFT_UPPER);
+   y += 22;
+   
+   CreateLabel("eq", StringFormat("EQUITY      : $%.2f", equity), basex, y, 9, m_text_color, ANCHOR_LEFT_UPPER);
+   y += 20;
+   
+   // ─── Divider ───
+   CreateLabel("div4", "───────────────────────────────────────", basex, y, 9, m_border_color, ANCHOR_LEFT_UPPER);
+   y += 18;
+   
+   // ─── 6. ATR & Spread (footer info) ───
+   CreateLabel("atr_info", StringFormat("ATR: %.5f", atr), basex, y, 8, clrDarkGray, ANCHOR_LEFT_UPPER);
+   CreateLabel("spread_info", StringFormat("SPREAD: %d pts", spread), basex + 180, y, 8, clrDarkGray, ANCHOR_LEFT_UPPER);
+    
+   // Apply corner to all labels
+   long obj_count = ObjectsTotal(0, 0, OBJ_LABEL);
+   for(int i=0; i<obj_count; i++)
+     {
+      string name = ObjectName(0, i, 0, OBJ_LABEL);
+      if(StringFind(name, m_prefix) == 0)
+         ObjectSetInteger(0, name, OBJPROP_CORNER, corner);
+     }
+   obj_count = ObjectsTotal(0, 0, OBJ_RECTANGLE_LABEL);
+   for(int i=0; i<obj_count; i++)
+     {
+      string name = ObjectName(0, i, 0, OBJ_RECTANGLE_LABEL);
+      if(StringFind(name, m_prefix) == 0)
+         ObjectSetInteger(0, name, OBJPROP_CORNER, corner);
+     }
+  }
 
-    //--- Draw the Supertrend indicator line on the chart
-    void               DrawSupertrendLine(const double &stValues[], const int &trends[], int count)
-      {
-       if(!m_show) return;
+//+------------------------------------------------------------------+
+//| Create Label Helper                                              |
+//+------------------------------------------------------------------+
+void CDashboard::CreateLabel(string name, string text, int x, int y, int size, color clr, ENUM_ANCHOR_POINT anchor)
+  {
+   string full_name = m_prefix + name;
+   if(ObjectFind(0, full_name) < 0)
+     {
+      ObjectCreate(0, full_name, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, full_name, OBJPROP_FONTSIZE, size);
+      ObjectSetString(0, full_name, OBJPROP_FONT, "Consolas");
+      ObjectSetInteger(0, full_name, OBJPROP_ANCHOR, anchor);
+     }
+   ObjectSetString(0, full_name, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, full_name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, full_name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, full_name, OBJPROP_COLOR, clr);
+  }
 
-       // Delete existing line segments for this chart
-       DeleteByPrefix("ST_LINE_");
+//+------------------------------------------------------------------+
+//| Create Rect Helper                                               |
+//+------------------------------------------------------------------+
+void CDashboard::CreateRect(string name, int x, int y, int w, int h, color bg, color border)
+  {
+   string full_name = m_prefix + name;
+   if(ObjectFind(0, full_name) < 0)
+     {
+      ObjectCreate(0, full_name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, full_name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+     }
+   ObjectSetInteger(0, full_name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, full_name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, full_name, OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, full_name, OBJPROP_YSIZE, h);
+   ObjectSetInteger(0, full_name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, full_name, OBJPROP_COLOR, border);
+  }
 
-       // Connect consecutive points with OBJ_TREND objects
-       for(int i = 0; i < count - 1; i++)
-         {
-          if(stValues[i] == 0.0 || stValues[i+1] == 0.0) continue;
-
-          string name = "ST_LINE_" + IntegerToString(i);
-          datetime t1 = iTime(_Symbol, Period(), i);
-          datetime t2 = iTime(_Symbol, Period(), i+1);
-          double v1 = stValues[i];
-          double v2 = stValues[i+1];
-
-          if(t1 == 0 || t2 == 0) continue;
-
-          ObjectCreate(0, name, OBJ_TREND, 0, t2, v2, t1, v1);
-          
-          color col = (trends[i] == TREND_BULLISH) ? m_bullColor : m_bearColor;
-          ObjectSetInteger(0, name, OBJPROP_COLOR, col);
-          ObjectSetInteger(0, name, OBJPROP_WIDTH, 2);
-          ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, false);
-          ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-          ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-         }
-       ChartRedraw();
-      }
-   };
-
-#endif // DASHBOARD_MQH
+//+------------------------------------------------------------------+
+//| CleanUp                                                          |
+//+------------------------------------------------------------------+
+void CDashboard::CleanUp()
+  {
+   ObjectsDeleteAll(0, m_prefix);
+  }
+//+------------------------------------------------------------------+
