@@ -19,7 +19,15 @@ enum ENUM_TREND_DIRECTION
 enum ENUM_ENTRY_CONFIRMATION
   {
    ENTRY_CANDLE_CLOSE = 0, // On Candle Close
-   ENTRY_IMMEDIATE    = 1  // Immediate
+   ENTRY_IMMEDIATE    = 1, // Immediate
+   ENTRY_MID_CANDLE   = 2  // Mid Candle
+  };
+
+//--- First Trade Start Mode
+enum ENUM_START_MODE
+  {
+   START_IMMEDIATELY  = 0, // Start Immediately
+   START_ON_FLIP      = 1  // Wait for Trend Change
   };
 
 //--- Bounce Confirmation Modes

@@ -306,6 +306,7 @@ bool CSupertrendCore::CheckMidCandleFlip(ENUM_TREND_DIRECTION &new_trend, double
    return false;
   }
 
+
 //+------------------------------------------------------------------+
 //| Draw line segment                                                |
 //+------------------------------------------------------------------+

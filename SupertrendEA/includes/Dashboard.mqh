@@ -35,6 +35,7 @@ private:
    
    void              CreateLabel(string name, string text, int x, int y, int size, color clr, ENUM_ANCHOR_POINT anchor);
    void              CreateRect(string name, int x, int y, int w, int h, color bg, color border);
+   void              CreateDivider(string name, int x, int y, int w, color border);
    
 public:
                      CDashboard(bool enable, ENUM_BASE_CORNER corner, color theme, bool auto_theme,
@@ -133,14 +134,14 @@ void CDashboard::Update(ENUM_TREND_DIRECTION trend, double st_value, double tren
    if(m_corner == CORNER_RIGHT_LOWER) { basex = 340; basey = 380; }
    
    // Background - taller to accommodate proper spacing
-   CreateRect("bg", basex-10, basey-10, 340, 330, m_bg_color, m_border_color);
+   CreateRect("bg", basex-10, basey-10, 340, 340, m_bg_color, m_border_color);
    
    // ─── Title ───
-   string title = "SUPERTREND EA - KARUNA BULLION";
-   CreateLabel("title", title, basex, basey, 10, m_theme_color, ANCHOR_LEFT_UPPER);
-   CreateLabel("div1", "═══════════════════════════════════════", basex, basey+18, 9, m_border_color, ANCHOR_LEFT_UPPER);
+   CreateLabel("title1", "Karuna Boolean", basex, basey, 11, m_theme_color, ANCHOR_LEFT_UPPER);
+   CreateLabel("title2", "Supertrend EA", basex, basey+18, 11, m_theme_color, ANCHOR_LEFT_UPPER);
+   CreateDivider("div1", basex, basey+36, 300, m_border_color);
    
-   int y = basey + 38;
+   int y = basey + 46;
    
    // ─── 1. Trend Direction (color-coded) ───
    string tr_str = "── FLAT ──";
@@ -160,8 +161,8 @@ void CDashboard::Update(ENUM_TREND_DIRECTION trend, double st_value, double tren
    y += 20;
    
    // ─── Divider ───
-   CreateLabel("div2", "───────────────────────────────────────", basex, y, 9, m_border_color, ANCHOR_LEFT_UPPER);
-   y += 18;
+   CreateDivider("div2", basex, y+6, 300, m_border_color);
+   y += 16;
    
    // ─── 4. Trade Quantities & Volume ───
    string type_str = (trend == TREND_BULLISH) ? "BUY" : (trend == TREND_BEARISH) ? "SELL" : "NONE";
@@ -176,8 +177,8 @@ void CDashboard::Update(ENUM_TREND_DIRECTION trend, double st_value, double tren
    y += 20;
    
    // ─── Divider ───
-   CreateLabel("div3", "───────────────────────────────────────", basex, y, 9, m_border_color, ANCHOR_LEFT_UPPER);
-   y += 18;
+   CreateDivider("div3", basex, y+6, 300, m_border_color);
+   y += 16;
    
    // ─── 5. Open P&L & Equity ───
    color pnl_clr = (basket_pnl > 0) ? clrLime : (basket_pnl < 0) ? clrRed : m_text_color;
@@ -189,8 +190,8 @@ void CDashboard::Update(ENUM_TREND_DIRECTION trend, double st_value, double tren
    y += 20;
    
    // ─── Divider ───
-   CreateLabel("div4", "───────────────────────────────────────", basex, y, 9, m_border_color, ANCHOR_LEFT_UPPER);
-   y += 18;
+   CreateDivider("div4", basex, y+6, 300, m_border_color);
+   y += 16;
    
    // ─── 6. ATR & Spread (footer info) ───
    CreateLabel("atr_info", StringFormat("ATR: %.5f", atr), basex, y, 8, clrDarkGray, ANCHOR_LEFT_UPPER);
@@ -248,6 +249,25 @@ void CDashboard::CreateRect(string name, int x, int y, int w, int h, color bg, c
    ObjectSetInteger(0, full_name, OBJPROP_XSIZE, w);
    ObjectSetInteger(0, full_name, OBJPROP_YSIZE, h);
    ObjectSetInteger(0, full_name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, full_name, OBJPROP_COLOR, border);
+  }
+
+//+------------------------------------------------------------------+
+//| Create Divider Helper                                            |
+//+------------------------------------------------------------------+
+void CDashboard::CreateDivider(string name, int x, int y, int w, color border)
+  {
+   string full_name = m_prefix + name;
+   if(ObjectFind(0, full_name) < 0)
+     {
+      ObjectCreate(0, full_name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, full_name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+     }
+   ObjectSetInteger(0, full_name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, full_name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, full_name, OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, full_name, OBJPROP_YSIZE, 1);
+   ObjectSetInteger(0, full_name, OBJPROP_BGCOLOR, border);
    ObjectSetInteger(0, full_name, OBJPROP_COLOR, border);
   }
 

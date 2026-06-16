@@ -70,8 +70,8 @@ input double               ATRSL_Multiplier     = 1.5;              // ATR SL Mu
 
 //--- === [5] Entry Filters ===
 input group "=== [5] Entry Filters ==="
+input ENUM_START_MODE      StartMode            = START_IMMEDIATELY; // First Trade Mode
 input bool                 AutoReverseOnFlip    = true;             // Auto-Reverse on Flip
-input bool                 EnableMidCandleExit  = true;             // Exit on Mid-Candle Flip
 input int                  CooldownBars         = 0;                // Cooldown After Flip (Bars)
 input bool                 EnableTimeFilter     = false;            // Enable Time Filter
 input string               StartTime            = "08:00";          // Start Time
@@ -114,7 +114,7 @@ CDashboard        *g_dashboard;
 
 datetime          g_last_bar_time = 0;
 datetime          g_last_flip_time = 0;
-bool              g_mid_candle_acted = false;  // Prevents repeated mid-candle close on same bar
+bool              g_mid_candle_acted = false; // Prevent repeated mid-candle flips on same bar
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
@@ -177,7 +177,7 @@ void OnTick()
      {
       is_new_bar = true;
       g_last_bar_time = current_time;
-      g_mid_candle_acted = false;  // Reset flag on new bar
+      g_mid_candle_acted = false; // Reset on new bar
       
       // Calculate ST on new bar
       int shift = (EntryConf == ENTRY_CANDLE_CLOSE) ? 1 : 0;
@@ -225,9 +225,7 @@ void OnTick()
      }
    
    //--- Mid-candle trend flip detection (tick-level) ---
-   // Checks bar 0's forming price against ST bands without modifying permanent state.
-   // If price crosses the Supertrend line mid-candle, close positions immediately.
-   if(EnableMidCandleExit && !is_new_bar && !g_mid_candle_acted)
+   if(EntryConf == ENTRY_MID_CANDLE && !is_new_bar && !g_mid_candle_acted)
      {
       ENUM_TREND_DIRECTION flip_trend = TREND_NONE;
       double flip_st_value = 0.0;
@@ -238,15 +236,12 @@ void OnTick()
          g_logger.Info("Mid-candle trend flip detected! Closing " + 
                        ((old_trend == TREND_BULLISH) ? "BUY" : "SELL") + " positions.");
          
-         // Close old direction positions
          g_executor.CloseAllByDirection(old_trend);
          g_executor.ResetLadderState();
          
-         // Force recalculate bar 0 to commit the flip to permanent state
          g_st_core.CalculateCurrentBar(0);
          g_last_flip_time = current_time;
          
-         // Open new position in flipped direction
          if(AutoReverseOnFlip && spread <= MaxSpreadPoints)
            {
             double atr_val = 0;
@@ -255,11 +250,33 @@ void OnTick()
             g_executor.OpenInitialEntry(flip_trend, flip_st_value, atr_val);
            }
          
-         g_mid_candle_acted = true;  // Prevent repeated triggers on same bar
+         g_mid_candle_acted = true;
         }
      }
      
-   // Manage Positions on every tick for Trailing / TP
+   //--- Initial Trade Immediately Check ---
+   static bool initial_checked = false;
+   if(!initial_checked)
+     {
+      initial_checked = true;
+      if(StartMode == START_IMMEDIATELY && g_executor.GetPositionsCount() == 0)
+        {
+         ENUM_TREND_DIRECTION current_trend = g_st_core.GetCurrentTrend();
+         if(current_trend != TREND_NONE)
+           {
+            double st_val = g_st_core.GetCurrentSTValue();
+            double atr_val = 0;
+            double atr_buf[];
+            if(CopyBuffer(iATR(_Symbol, ST_Timeframe, ST_Period), 0, 1, 1, atr_buf) > 0) atr_val = atr_buf[0];
+            
+            g_logger.Info("Starting immediately: opening first trade in " + 
+                          ((current_trend == TREND_BULLISH) ? "BUY" : "SELL") + " direction.");
+            g_executor.OpenInitialEntry(current_trend, st_val, atr_val);
+           }
+        }
+     }
+      
+    // Manage Positions on every tick for Trailing / TP
    ENUM_TREND_DIRECTION curr = g_st_core.GetCurrentTrend();
    g_executor.ManageExistingPositions(curr);
    
